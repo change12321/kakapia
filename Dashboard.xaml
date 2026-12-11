@@ -1,0 +1,1639 @@
+<Window x:Class="Kakapia.Dashboard" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="kakapia" Icon="Assets/kakapia.ico" Width="1200" Height="780" MinWidth="1020" MinHeight="580"
+        WindowStyle="None" ResizeMode="CanResize" Background="{DynamicResource SurfaceWindow}"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI Variable Text, Microsoft YaHei UI"
+        Foreground="{DynamicResource Ink}" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
+        PreviewKeyDown="WindowKeys">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="7" GlassFrameThickness="0"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <FontFamily x:Key="IconFont">./Assets/#tabler-icons</FontFamily>
+
+        <!-- 标签页 -->
+        <Style x:Key="Tab" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink4}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 图标按钮 -->
+        <Style x:Key="Glyph" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink3}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Hit" Background="{TemplateBinding Background}" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hit" Property="Background" Value="{DynamicResource LineHair}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Hit" Property="Opacity" Value=".6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 次级按钮 -->
+        <Style x:Key="Ghost" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceSoft}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineSoft}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Hit" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hit" Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+                                <Setter TargetName="Hit" Property="Background" Value="{DynamicResource SurfaceHover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Hit" Property="Opacity" Value=".7"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Hit" Property="Opacity" Value=".35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 主按钮 -->
+        <Style x:Key="Primary" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{DynamicResource AccentGradient}" CornerRadius="11"
+                                    Effect="{DynamicResource PrimaryGlow}"/>
+                            <Border x:Name="Shine" Background="{DynamicResource OnAccent}" CornerRadius="11" Opacity="0"/>
+                            <Border Padding="{TemplateBinding Padding}" Background="Transparent">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shine" Storyboard.TargetProperty="Opacity" To="0.13" Duration="0:0:0.14"/></Storyboard></BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shine" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/></Storyboard></BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Shine" Property="Opacity" Value=".22"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 功能方块 -->
+        <Style x:Key="Tile" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfacePanel}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource LineSoft}"
+                                    BorderThickness="1" CornerRadius="14"/>
+                            <Border x:Name="Glow" CornerRadius="14" Opacity="0" Background="{DynamicResource TileGlow}"/>
+                            <ContentPresenter Margin="15,13"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/></Storyboard></BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value=".8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 最近文件行 -->
+        <Style x:Key="FileRow" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Hit" Background="{TemplateBinding Background}" CornerRadius="9" Padding="6,0">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hit" Property="Background" Value="{DynamicResource SurfaceHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Hit" Property="Opacity" Value=".7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 筛选标签 -->
+        <Style x:Key="Chip" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink3}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Hit" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hit" Property="Background" Value="{DynamicResource SurfaceSoft}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 分段选择：设置页里「深色 / 浅色」这种二选一 -->
+        <Style x:Key="Seg" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink3}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Hit" Background="Transparent" CornerRadius="7" Padding="14,0">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hit" Property="Background" Value="{DynamicResource SurfaceHover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Hit" Property="Background" Value="{DynamicResource SegActive}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 细滑块：默认 WPF 滑块太粗，压在卡片里像一根白条 -->
+        <Style x:Key="ThinSlider" TargetType="Slider">
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center" Background="Transparent">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value=".4"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Border Height="4" CornerRadius="2" Background="{DynamicResource SurfaceActive}" VerticalAlignment="Center"/>
+                            <Track x:Name="PART_Track" VerticalAlignment="Center">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" CornerRadius="2" Background="{DynamicResource AccentDeep}" VerticalAlignment="Center"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" Background="Transparent" VerticalAlignment="Center"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="13" Height="13" Cursor="Hand">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse Width="13" Height="13" Fill="{DynamicResource SliderThumb}" Stroke="{DynamicResource AccentDeep}"
+                                                         StrokeThickness="2"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 命令面板行 -->
+        <Style x:Key="PaletteRow" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Hit" Background="{TemplateBinding Background}" CornerRadius="9" Padding="10,0">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hit" Property="Background" Value="{DynamicResource SurfaceActive}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Hit" Property="Opacity" Value=".7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 素材卡片 -->
+        <Style x:Key="LibraryCard" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfacePanel}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Width" Value="168"/>
+            <Setter Property="Height" Value="141"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource LineSoft}"
+                                    BorderThickness="1" CornerRadius="13"/>
+                            <Border x:Name="Glow" CornerRadius="13" Opacity="0" Background="{DynamicResource SurfaceActive}"/>
+                            <ContentPresenter Margin="9"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/></Storyboard></BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value=".8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 面板 -->
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfacePanel}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineSoft}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="16,14"/>
+        </Style>
+
+        <!-- 设置子标题：左列导航项 -->
+        <Style x:Key="NavItem" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink3}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,0,3"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="9" Padding="10,0" Height="38">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3"/>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="Mark" Width="3" Height="15" CornerRadius="2" Background="Transparent" VerticalAlignment="Center"/>
+                                <ContentPresenter Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="Note" Grid.Column="2" Text="{TemplateBinding Tag}" FontSize="10"
+                                           Foreground="{DynamicResource Ink5}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceSoft}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceActive}"/>
+                                <Setter TargetName="Mark" Property="Background" Value="{DynamicResource Accent}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                                <Setter TargetName="Note" Property="Foreground" Value="{DynamicResource Ink3}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 深色输入框：设置页里自己填的文本框统一用这个，别再让系统白框混进来 -->
+        <Style x:Key="Field" TargetType="TextBox">
+            <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceInset}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineSoft}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Padding" Value="9,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- 勾选：服务卡片用的小方框，替代系统默认那个灰方块 -->
+        <Style x:Key="Pick" TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="Box" Width="16" Height="16" CornerRadius="5" Background="{DynamicResource SurfaceInset}"
+                                    BorderBrush="{DynamicResource LineMid}" BorderThickness="1" VerticalAlignment="Center">
+                                <Path x:Name="Mark" Data="M 3,8 L 6.5,11.5 L 12.5,4.5" Stroke="{DynamicResource OnAccent}" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Visibility="Collapsed"/>
+                            </Border>
+                            <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentGradient}"/>
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value=".45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- 开关 -->
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="Track" Width="42" Height="24" CornerRadius="12" Background="{DynamicResource SurfaceActive}" BorderBrush="{DynamicResource LineMid}" BorderThickness="1">
+                                <Ellipse x:Name="Knob" Width="16" Height="16" Fill="{DynamicResource SwitchKnob}" HorizontalAlignment="Left" Margin="4,0,0,0"/>
+                            </Border>
+                            <ContentPresenter Margin="11,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentGradient}"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource OnAccent}"/>
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="Knob" Property="Margin" Value="0,0,4,0"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 键帽 -->
+        <Style x:Key="Cap" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceSoft}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineMid}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="Margin" Value="0,0,5,0"/>
+        </Style>
+        <Style x:Key="CapText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource CapInk}"/>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="Shell" Background="{DynamicResource SurfaceWindow}" BorderBrush="{DynamicResource LineMid}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="60"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- 顶栏 -->
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="DragWindow">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" Margin="18,0,0,0" VerticalAlignment="Center">
+                    <Image Source="Assets/kakapia.png" Width="26" Height="26"/>
+                    <TextBlock Text="kakapia" FontSize="13.5" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    <Border Background="{DynamicResource SurfaceSoft}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" CornerRadius="6"
+                            Padding="7,2.5" Margin="9,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="VersionBadge" Text="v1.0.0" FontSize="10.5" Foreground="{DynamicResource Ink3}" FontFamily="Cascadia Mono, Consolas"/>
+                    </Border>
+                </StackPanel>
+
+                <!-- 标签页 -->
+                <Border Grid.Column="1" Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" CornerRadius="11" Padding="3" VerticalAlignment="Center">
+                    <Grid Width="276" Height="32">
+                        <Border x:Name="TabIndicator" Width="92" Height="32" CornerRadius="9" Background="{DynamicResource SurfaceActive}"
+                                BorderBrush="{DynamicResource LineMid}" BorderThickness="1" HorizontalAlignment="Left">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="TabShift" X="0"/>
+                            </Border.RenderTransform>
+                        </Border>
+                        <UniformGrid Columns="3">
+                            <Button x:Name="TabHome" Style="{StaticResource Tab}" Content="截图" Click="GoHome"/>
+                            <Button x:Name="TabLibrary" Style="{StaticResource Tab}" Content="素材库" Click="GoLibrary"/>
+                            <Button x:Name="TabSettings" Style="{StaticResource Tab}" Content="设置" Click="GoSettings"/>
+                        </UniformGrid>
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Button x:Name="ThemeToggle" Style="{StaticResource Glyph}" Width="30" Height="26" Margin="0,0,8,0"
+                            Click="ToggleTheme" ToolTip="切换到浅色">
+                        <TextBlock x:Name="ThemeGlyph" Text="&#xEB30;" FontFamily="{StaticResource IconFont}"
+                                   FontSize="14" VerticalAlignment="Center"/>
+                    </Button>
+                    <Border Background="{DynamicResource SurfacePanel}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" CornerRadius="8"
+                            Padding="9,4" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="HotkeyDot" Width="6" Height="6" Fill="{DynamicResource SuccessBright}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock x:Name="TitleHotkey" FontFamily="Cascadia Mono, Consolas" FontSize="11" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <Button Style="{StaticResource Glyph}" Width="30" Height="26" Click="MinimizeWindow" ToolTip="最小化">
+                        <TextBlock Text="&#x2500;" FontSize="9" VerticalAlignment="Center"/>
+                    </Button>
+                    <Button Style="{StaticResource Glyph}" Width="30" Height="26" Margin="2,0,0,0" Click="CloseWindow" ToolTip="关闭">
+                        <TextBlock Text="&#x2715;" FontSize="11" VerticalAlignment="Center"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- 内容 -->
+            <Grid Grid.Row="1" ClipToBounds="True">
+                <Canvas IsHitTestVisible="False">
+                    <Ellipse Width="720" Height="720" Canvas.Left="-180" Canvas.Top="-330" Opacity="0.16"
+                             Fill="{DynamicResource WashLeft}"/>
+                    <Ellipse Width="520" Height="520" Canvas.Left="720" Canvas.Top="180" Opacity="0.11"
+                             Fill="{DynamicResource WashRight}"/>
+                </Canvas>
+
+                <!-- 首页 -->
+                <Grid x:Name="HomePage" Margin="26,4,26,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="18"/>
+                        <ColumnDefinition Width="304"/>
+                    </Grid.ColumnDefinitions>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="False" Padding="0,0,6,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- 命令搜索 -->
+                        <Border Background="{DynamicResource SurfacePanel}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" CornerRadius="12" Height="46">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="&#xEB1C;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{DynamicResource Ink4}"
+                                           VerticalAlignment="Center" Margin="15,0,10,0"/>
+                                <Grid Grid.Column="1">
+                                    <TextBox x:Name="CommandBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}"
+                                             CaretBrush="{DynamicResource Accent}" FontSize="12.5" VerticalContentAlignment="Center"
+                                             TextChanged="FilterCommands" PreviewKeyDown="PaletteKeys" Padding="0"/>
+                                    <TextBlock x:Name="CommandHint" Text="搜索功能，回车执行…" FontSize="12.5" Foreground="{DynamicResource Ink5}"
+                                               VerticalAlignment="Center" IsHitTestVisible="False" Margin="2,0,0,0"/>
+                                </Grid>
+                                <Border Grid.Column="2" Background="{DynamicResource SurfaceSoft}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" CornerRadius="6"
+                                        Padding="6,2" Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="/" FontFamily="Cascadia Mono, Consolas" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- 主视觉 -->
+                        <Border Grid.Row="1" CornerRadius="16" Background="{DynamicResource HeroWash}" BorderBrush="{DynamicResource AccentLine}"
+                                BorderThickness="1" Height="176" Margin="0,14,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="22,0,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Background="{DynamicResource AccentTint2}" CornerRadius="6" Padding="7,2.5" Margin="0,0,6,0">
+                                            <TextBlock Text="主要功能" FontSize="10" Foreground="{DynamicResource AccentText}"/>
+                                        </Border>
+                                        <Border Background="{DynamicResource BlueTint}" CornerRadius="6" Padding="7,2.5">
+                                            <TextBlock Text="全局可用" FontSize="10" Foreground="{DynamicResource Blue}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="区域截图" FontSize="24" FontWeight="SemiBold" Margin="0,11,0,0"/>
+                                    <TextBlock x:Name="HeroShortcut" FontSize="12" Foreground="{DynamicResource Ink3}" Margin="0,7,0,15"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource Primary}" Click="StartCapture">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xF201;" FontFamily="{StaticResource IconFont}" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="开始截图" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                                            <Border Style="{StaticResource Cap}"><TextBlock Style="{StaticResource CapText}" Text="Ctrl"/></Border>
+                                            <Border Style="{StaticResource Cap}"><TextBlock Style="{StaticResource CapText}" Text="Alt"/></Border>
+                                            <Border Style="{StaticResource Cap}" Margin="0"><TextBlock Style="{StaticResource CapText}" Text="A"/></Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <Canvas Grid.Column="1" Width="300" Height="140" VerticalAlignment="Center" Margin="0,0,22,0" IsHitTestVisible="False">
+                                    <Border Canvas.Left="6" Canvas.Top="12" Width="278" Height="122" CornerRadius="12"
+                                            Background="{DynamicResource MockWindow}" BorderBrush="{DynamicResource MockLineStrong}" BorderThickness="1"/>
+                                    <Ellipse Canvas.Left="22" Canvas.Top="26" Width="5" Height="5" Fill="{DynamicResource MockDot}"/>
+                                    <Ellipse Canvas.Left="33" Canvas.Top="26" Width="5" Height="5" Fill="{DynamicResource MockDot}"/>
+                                    <Ellipse Canvas.Left="44" Canvas.Top="26" Width="5" Height="5" Fill="{DynamicResource MockDot}"/>
+                                    <Rectangle Canvas.Left="22" Canvas.Top="42" Width="246" Height="1" Fill="{DynamicResource MockLine}"/>
+                                    <Border Canvas.Left="36" Canvas.Top="60" Width="150" Height="58" CornerRadius="3"
+                                            Background="{DynamicResource MockSelection}" BorderBrush="{DynamicResource Accent}" BorderThickness="1.5"/>
+                                    <Rectangle Canvas.Left="33" Canvas.Top="57" Width="6" Height="6" Fill="{DynamicResource MockHandle}" RadiusX="1" RadiusY="1"/>
+                                    <Rectangle Canvas.Left="183" Canvas.Top="57" Width="6" Height="6" Fill="{DynamicResource MockHandle}" RadiusX="1" RadiusY="1"/>
+                                    <Rectangle Canvas.Left="33" Canvas.Top="115" Width="6" Height="6" Fill="{DynamicResource MockHandle}" RadiusX="1" RadiusY="1"/>
+                                    <Rectangle Canvas.Left="183" Canvas.Top="115" Width="6" Height="6" Fill="{DynamicResource MockHandle}" RadiusX="1" RadiusY="1"/>
+                                    <Path Data="M 196,88 L 196,105 L 200,101 L 203,107 L 206,105 L 203,99 L 208,99 Z" Fill="{DynamicResource MockHandle}" Opacity="0.9"/>
+                                    <Border Canvas.Left="40" Canvas.Top="120" Width="58" Height="14" CornerRadius="4" Background="{DynamicResource MockChip}"/>
+                                    <TextBlock Canvas.Left="47" Canvas.Top="122" Text="720 × 420" FontSize="8" Foreground="{DynamicResource MockText}" FontFamily="Cascadia Mono, Consolas"/>
+                                </Canvas>
+                            </Grid>
+                        </Border>
+
+                        <!-- 功能方块 -->
+                        <Grid Grid.Row="2" Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="TileScroll" Grid.Column="0" Style="{StaticResource Tile}" Height="112" Click="StartScroll">
+                                <Grid>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource AccentTint}" HorizontalAlignment="Left">
+                                        <TextBlock Text="&#xEAD8;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Accent}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Row="1" VerticalAlignment="Bottom">
+                                        <TextBlock Text="长截图" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="滚动页面自动拼接" FontSize="11" Foreground="{DynamicResource Ink4}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                            <Button x:Name="TileRecord" Grid.Column="2" Style="{StaticResource Tile}" Height="112" Click="StartVideo">
+                                <Grid>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource PinkTint}" HorizontalAlignment="Left">
+                                        <TextBlock Text="&#xED22;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Pink}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Row="1" VerticalAlignment="Bottom">
+                                        <TextBlock Text="录屏" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="MP4 录像或 GIF 动图" FontSize="11" Foreground="{DynamicResource Ink4}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                            <Button x:Name="TileOcr" Grid.Column="4" Style="{StaticResource Tile}" Height="112" Click="StartTextRecognition">
+                                <Grid>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource TealTint}" HorizontalAlignment="Left">
+                                        <TextBlock Text="&#xF204;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Teal}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Row="1" VerticalAlignment="Bottom">
+                                        <TextBlock Text="文字识别" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="本地 OCR 提取文字" FontSize="11" Foreground="{DynamicResource Ink4}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                        </Grid>
+
+                        <StackPanel Grid.Row="3" VerticalAlignment="Top">
+                            <UniformGrid x:Name="TranslationActionHost" Columns="3" Margin="0,0,-12,0"/>
+
+                        </StackPanel>
+
+                        <!-- 命令面板 -->
+                        <Border x:Name="PalettePanel" Grid.RowSpan="4" VerticalAlignment="Top" Margin="0,46,0,0"
+                                Background="{DynamicResource SurfacePanel}" BorderBrush="{DynamicResource LineMid}" BorderThickness="1" CornerRadius="14"
+                                Visibility="Collapsed" Panel.ZIndex="20" Effect="{DynamicResource PopShadow}">
+                            <StackPanel Margin="6">
+                                <StackPanel x:Name="PaletteList"/>
+                                <TextBlock x:Name="PaletteEmpty" Text="没有匹配的功能" FontSize="11.5" Foreground="{DynamicResource Ink5}"
+                                           Margin="12,10,0,10" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    </ScrollViewer>
+
+                    <!-- 右栏 -->
+                    <DockPanel Grid.Column="2">
+                        <TextBlock DockPanel.Dock="Bottom" Text="支持离线截图和文字识别" FontSize="10.5" Foreground="{DynamicResource Ink5}"
+                                   HorizontalAlignment="Center" Margin="0,10,0,0"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      Focusable="False" Padding="0,0,4,0">
+                        <StackPanel>
+                            <Border x:Name="HomeTips" Margin="0,0,0,12" Style="{StaticResource Card}" Padding="16,14" VerticalAlignment="Top">
+                                        <StackPanel>
+                                            <TextBlock Text="小技巧" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,11"/>
+                                            <StackPanel>
+                                                <DockPanel Margin="0,0,0,9">
+                                                    <TextBlock DockPanel.Dock="Left" Text="&#xEC9C;" FontFamily="{StaticResource IconFont}" FontSize="13"
+                                                               Foreground="{DynamicResource Accent}" VerticalAlignment="Top" Margin="0,1,9,0"/>
+                                                    <TextBlock Text="截图后可贴到桌面置顶，和原稿并排对照" FontSize="11" Foreground="{DynamicResource Ink3}"
+                                                               TextWrapping="Wrap" LineHeight="16"/>
+                                                </DockPanel>
+                                                <DockPanel Margin="0,0,0,9">
+                                                    <TextBlock DockPanel.Dock="Left" Text="&#xEBA1;" FontFamily="{StaticResource IconFont}" FontSize="13"
+                                                               Foreground="{DynamicResource Pink}" VerticalAlignment="Top" Margin="0,1,9,0"/>
+                                                    <TextBlock Text="表格可导出 TSV，文档导出可编辑 RTF" FontSize="11" Foreground="{DynamicResource Ink3}"
+                                                               TextWrapping="Wrap" LineHeight="16"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Left" Text="&#xEBBE;" FontFamily="{StaticResource IconFont}" FontSize="13"
+                                                               Foreground="{DynamicResource Teal}" VerticalAlignment="Top" Margin="0,1,9,0"/>
+                                                    <TextBlock Text="翻译可贴回原图，也可左右对照" FontSize="11" Foreground="{DynamicResource Ink3}"
+                                                               TextWrapping="Wrap" LineHeight="16"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="快捷操作" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                    <DockPanel Margin="0,0,0,9">
+                                        <Border Style="{StaticResource Cap}" DockPanel.Dock="Right"><TextBlock Style="{StaticResource CapText}" Text="Esc"/></Border>
+                                        <TextBlock Text="退出当前截图" FontSize="11.5" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,9">
+                                        <Border Style="{StaticResource Cap}" DockPanel.Dock="Right"><TextBlock Style="{StaticResource CapText}" Text="Enter"/></Border>
+                                        <TextBlock Text="完成并复制" FontSize="11.5" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,9">
+                                        <Border Style="{StaticResource Cap}" DockPanel.Dock="Right"><TextBlock Style="{StaticResource CapText}" Text="Ctrl+C"/></Border>
+                                        <TextBlock Text="复制到剪贴板" FontSize="11.5" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <Border Style="{StaticResource Cap}" DockPanel.Dock="Right"><TextBlock Style="{StaticResource CapText}" Text="Ctrl+Z"/></Border>
+                                        <TextBlock Text="撤销标注" FontSize="11.5" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                        </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Grid>
+
+                <!-- 素材库 -->
+                <Grid x:Name="LibraryPage" Margin="26,4,26,22" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="素材库" FontSize="19" FontWeight="SemiBold"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                                <TextBox x:Name="LibrarySearch" ToolTip="文件名或图片内文字，按 Enter 搜索"
+                                         AutomationProperties.Name="搜索素材" Width="230" Height="28"
+                                         Background="{DynamicResource SurfaceInset}" Foreground="{DynamicResource Ink}"
+                                         BorderBrush="{DynamicResource LineMid}" Padding="7,4" KeyDown="LibrarySearchKey"/>
+                                <Button Content="搜图" Style="{StaticResource Ghost}" Margin="6,0,0,0" Click="SearchLibrary"/>
+                                <Button Content="清除" Style="{StaticResource Ghost}" Margin="4,0,0,0" Click="ClearLibrarySearch"/>
+                            </StackPanel>
+                            <TextBlock x:Name="LibraryCount" FontSize="12" Foreground="{DynamicResource Ink4}" Margin="0,5,0,0"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- 已保存 / 临时复制 分成两栏，临时缓存不再和保存目录混在一起 -->
+                            <Border Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" CornerRadius="10"
+                                    Padding="3" Margin="0,0,10,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="ScopeTemp" Style="{StaticResource Chip}" Click="ScopeTemp_Click" Content="临时复制"/>
+                                    <Button x:Name="ScopeSaved" Style="{StaticResource Chip}" Click="ScopeSaved_Click" Content="已保存"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" CornerRadius="10"
+                                    Padding="3" Margin="0,0,10,0" ToolTip="排序方式">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="SortTime" Style="{StaticResource Chip}" Click="SortTime_Click" Content="时间 ↓"/>
+                                    <Button x:Name="SortName" Style="{StaticResource Chip}" Click="SortName_Click" Content="名称 ↕"/>
+                                    <Button x:Name="SortType" Style="{StaticResource Chip}" Click="SortType_Click" Content="类型 ↕"/>
+                                </StackPanel>
+                            </Border>
+                            <Button Style="{StaticResource Ghost}" Height="30" Click="OpenFolder">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xEAAD;" FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="打开目录" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel x:Name="TypeFilters" Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,14">
+                        <Button x:Name="FilterAll" Style="{StaticResource Chip}" Click="FilterAll_Click" Content="全部" Margin="0,0,4,0"/>
+                        <Button x:Name="FilterImage" Style="{StaticResource Chip}" Click="FilterImage_Click" Content="图片" Margin="0,0,4,0"/>
+                        <Button x:Name="FilterGif" Style="{StaticResource Chip}" Click="FilterGif_Click" Content="GIF" Margin="0,0,4,0"/>
+                        <Button x:Name="FilterVideo" Style="{StaticResource Chip}" Click="FilterVideo_Click" Content="录像"/>
+                    </StackPanel>
+
+                    <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <WrapPanel x:Name="LibraryGrid" Orientation="Horizontal"/>
+                    </ScrollViewer>
+
+                    <StackPanel x:Name="LibraryPager" Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0" Visibility="Collapsed">
+                        <Button x:Name="LibraryPrevious" Content="上一页" Style="{StaticResource Ghost}" Height="27" Click="PreviousLibraryPage"/>
+                        <TextBlock x:Name="LibraryPageLabel" Margin="12,0" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                        <Button x:Name="LibraryNext" Content="下一页" Style="{StaticResource Ghost}" Height="27" Click="NextLibraryPage"/>
+                    </StackPanel>
+                    <StackPanel x:Name="LibraryEmpty" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                        <Border Width="52" Height="52" CornerRadius="16" Background="{DynamicResource SurfaceSoft}" BorderBrush="{DynamicResource LineSoft}"
+                                BorderThickness="1" HorizontalAlignment="Center">
+                            <TextBlock Text="&#xEB0A;" FontFamily="{StaticResource IconFont}" FontSize="22"
+                                       Foreground="{DynamicResource Ink5}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock x:Name="LibraryEmptyTitle" Text="这里还没有素材" FontSize="14" FontWeight="SemiBold"
+                                   HorizontalAlignment="Center" Margin="0,14,0,0"/>
+                        <TextBlock x:Name="LibraryEmptyHint" Text="保存目录中的截图、动图和录像会出现在这里" FontSize="11.5" Foreground="{DynamicResource Ink4}"
+                                   HorizontalAlignment="Center" Margin="0,7,0,0"/>
+                        <Button Style="{StaticResource Ghost}" Content="开始截图" HorizontalAlignment="Center" Margin="0,16,0,0" Click="StartCapture"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 设置 -->
+                <Grid x:Name="SettingsPage" Margin="26,4,26,22" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,14">
+                        <TextBlock Text="设置" FontSize="19" FontWeight="SemiBold"/>
+                    </StackPanel>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="198"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 子标题列 -->
+                        <Border Style="{StaticResource Card}" Padding="8,12" VerticalAlignment="Top">
+                            <StackPanel>
+                                <RadioButton x:Name="NavRegular" GroupName="SettingsNav" Style="{StaticResource NavItem}"
+                                             Content="常规" Tag="快捷键" Checked="SettingsTabChecked"/>
+                                <RadioButton x:Name="NavServices" GroupName="SettingsNav" Style="{StaticResource NavItem}"
+                                             Content="识别与翻译" Tag="就绪" Checked="SettingsTabChecked"/>
+                                <RadioButton x:Name="NavTranslationServices" GroupName="SettingsNav" Style="{StaticResource NavItem}"
+                                             Content="翻译服务" Checked="SettingsTabChecked"/>
+                                <RadioButton x:Name="NavApi" GroupName="SettingsNav" Style="{StaticResource NavItem}"
+                                             Content="自定义 API" Tag="未填" Checked="SettingsTabChecked"/>
+                                <RadioButton x:Name="NavToolbar" GroupName="SettingsNav" Style="{StaticResource NavItem}"
+                                             Content="工具栏" Tag="排序" Checked="SettingsTabChecked"/>
+                                <RadioButton x:Name="NavAbout" GroupName="SettingsNav" Style="{StaticResource NavItem}"
+                                             Content="关于" Checked="SettingsTabChecked"/>
+                            </StackPanel>
+                        </Border>
+
+                        <ScrollViewer x:Name="SettingsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0" Focusable="False">
+                            <Grid>
+                                <!-- 常规 -->
+                                <Grid x:Name="PageRegular">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 左列 -->
+                                    <StackPanel Grid.Column="0">
+
+                                        <!-- 截图快捷键 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="截图快捷键" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="按下后可选择窗口、拖动框选或按空格选整屏" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           Margin="0,4,0,14"/>
+                                                <WrapPanel>
+                                                    <Button x:Name="KeyEditor" Style="{StaticResource Ghost}" PreviewKeyDown="ReadShortcut"
+                                                            Click="BeginKeyEdit" Margin="0,0,6,0" FontFamily="Cascadia Mono, Consolas"
+                                                            Height="32" Padding="10,0"/>
+                                                    <Button Content="恢复默认" Style="{StaticResource Ghost}" Click="ResetKey"
+                                                            Margin="0,0,6,0" Height="32" Padding="10,0"/>
+                                                    <Button Content="清空" Style="{StaticResource Ghost}" Click="ClearKey"
+                                                            Height="32" Padding="10,0"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="ShortcutStatus" FontSize="11" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap"
+                                                           Margin="0,10,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- 翻译热键 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="翻译热键" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="改成你顺手的组合，清空即停用" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           Margin="0,4,0,10"/>
+                                                <StackPanel x:Name="TranslationHotkeyHost"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- 启动与运行 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="启动与运行" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="决定程序怎么出现、重复打开时的行为" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           Margin="0,4,0,12"/>
+                                                <DockPanel>
+                                                    <CheckBox x:Name="StartupDashboard" Style="{StaticResource Switch}" DockPanel.Dock="Right"
+                                                              VerticalAlignment="Center" Click="ToggleStartup"/>
+                                                    <StackPanel>
+                                                        <TextBlock Text="启动时显示主窗口" FontSize="12" Foreground="{DynamicResource Ink2}"/>
+                                                        <TextBlock Text="关掉后仍驻留托盘，用热键随时唤出" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                                   Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                                <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,13"/>
+                                                <DockPanel Margin="0,0,0,9">
+                                                    <CheckBox x:Name="LoginStartup" Style="{StaticResource Switch}" DockPanel.Dock="Right"
+                                                              VerticalAlignment="Center" Click="ToggleLoginStartup"/>
+                                                    <TextBlock Text="开机自动启动" FontSize="12" Foreground="{DynamicResource Ink2}"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <CheckBox x:Name="SilentLogin" Style="{StaticResource Switch}" DockPanel.Dock="Right"
+                                                              VerticalAlignment="Center" Click="ToggleLoginStartup"/>
+                                                    <TextBlock Text="开机后静默启动（不弹出主窗口）" FontSize="12" Foreground="{DynamicResource Ink2}"/>
+                                                </DockPanel>
+                                                <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,13"/>
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Right" Background="{DynamicResource SuccessTint}" BorderBrush="{DynamicResource SuccessLine}"
+                                                            BorderThickness="1" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
+                                                        <TextBlock Text="已启用" FontSize="10.5" Foreground="{DynamicResource Success}"/>
+                                                    </Border>
+                                                    <StackPanel>
+                                                        <TextBlock Text="单实例守护" FontSize="12" Foreground="{DynamicResource Ink2}"/>
+                                                        <TextBlock Text="重复启动会唤起已运行的主窗口" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                                   Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                    </StackPanel>
+
+                                    <!-- 右列 -->
+                                    <StackPanel Grid.Column="2">
+
+                                        <!-- 外观 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="外观" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="深色适合长时间盯着看，浅色适合白天和投影" FontSize="11"
+                                                           Foreground="{DynamicResource Ink4}" Margin="0,4,0,12"/>
+                                                <Border Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}"
+                                                        BorderThickness="1" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <RadioButton x:Name="ThemeDark" GroupName="ThemePick" Style="{StaticResource Seg}"
+                                                                     Content="深色" Checked="PickTheme"/>
+                                                        <RadioButton x:Name="ThemeLight" GroupName="ThemePick" Style="{StaticResource Seg}"
+                                                                     Content="浅色" Checked="PickTheme"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- 保存目录 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="保存目录" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="截图、动图与录像都会写入这里" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           Margin="0,4,0,12"/>
+                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" Padding="10,8">
+                                                    <TextBlock x:Name="FolderPath" FontSize="10.5" FontFamily="Cascadia Mono, Consolas"
+                                                               Foreground="{DynamicResource Ink3}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+                                                </Border>
+                                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                    <Button Content="更改目录" Style="{StaticResource Ghost}" Click="PickFolder"
+                                                            Margin="0,0,6,0" Height="30" Padding="10,0"/>
+                                                    <Button Content="打开目录" Style="{StaticResource Ghost}" Click="OpenFolder"
+                                                            Height="30" Padding="10,0"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- 保存格式 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="保存格式" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="截图、长截图都按这里的格式落盘" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           Margin="0,4,0,12"/>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button x:Name="FormatPng" Content="PNG" Style="{StaticResource Ghost}" Height="28"
+                                                            Padding="10,0" Tag="png" Click="PickFormat" Margin="0,0,4,0"/>
+                                                    <Button x:Name="FormatJpg" Content="JPEG" Style="{StaticResource Ghost}" Height="28"
+                                                            Padding="10,0" Tag="jpg" Click="PickFormat" Margin="0,0,4,0"/>
+                                                    <Button x:Name="FormatBmp" Content="BMP" Style="{StaticResource Ghost}" Height="28"
+                                                            Padding="10,0" Tag="bmp" Click="PickFormat"/>
+                                                </StackPanel>
+                                                <DockPanel Margin="0,12,0,0">
+                                                    <TextBlock x:Name="QualityValue" DockPanel.Dock="Right" Text="92" FontSize="10.5"
+                                                               Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"
+                                                               FontFamily="Cascadia Mono, Consolas"/>
+                                                    <TextBlock x:Name="QualityLabel" Text="JPEG 质量" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                               VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                                <Slider x:Name="QualitySlider" Style="{StaticResource ThinSlider}"
+                                                        Minimum="40" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                        Margin="0,6,0,0" ValueChanged="QualityChanged"/>
+                                                <TextBlock x:Name="SavePathText" FontSize="10" FontFamily="Cascadia Mono, Consolas"
+                                                           Foreground="{DynamicResource Ink5}" TextWrapping="Wrap" LineHeight="14" Margin="0,8,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- 网络 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="网络" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="境外服务（谷歌 / 微软 / Yandex）或公司网络需要代理时填这里" FontSize="11"
+                                                           Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                                                <TextBlock Text="代理地址（可选，http://127.0.0.1:7890 这种）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
+                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                        Padding="9,0" Height="30" Margin="0,5,0,0">
+                                                    <TextBox x:Name="ProxyBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink2}"
+                                                             FontFamily="Cascadia Mono, Consolas" FontSize="11.5" VerticalContentAlignment="Center"
+                                                             LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                        <!-- 临时复制 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Right" Background="{DynamicResource SurfaceSoft}" BorderBrush="{DynamicResource LineSoft}"
+                                                            BorderThickness="1" CornerRadius="6" Padding="7,2" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="ClipCountBadge" Text="0 张" FontSize="9.5" Foreground="{DynamicResource Ink3}"/>
+                                                    </Border>
+                                                    <TextBlock Text="临时复制" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                                <TextBlock FontSize="11" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16"
+                                                           Margin="0,4,0,12"
+                                                           Text="开启后，复制的截图会以 PNG 存到本机临时目录；关闭后停止保存。"/>
+                                                <DockPanel>
+                                                    <CheckBox x:Name="KeepClipboardToggle" Style="{StaticResource Switch}"
+                                                              DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                              Click="ToggleClipboardHistory"/>
+                                                    <StackPanel>
+                                                        <TextBlock Text="在磁盘保留复制的截图" FontSize="12" Foreground="{DynamicResource Ink2}"/>
+                                                        <TextBlock Text="关掉就只在剪贴板里，不落盘" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                                   Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+
+                                                <DockPanel Margin="0,14,0,0">
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBox x:Name="ClipKeepBox" Style="{StaticResource Field}" Width="56" Height="30" MaxLength="4"
+                                                                 TextAlignment="Center"
+                                                                 PreviewKeyDown="ClipKeepBoxKey" LostFocus="ClipKeepBoxCommit"
+                                                                 ToolTip="保留张数：1–500，直接输入数字后回车"/>
+                                                        <TextBlock Text="张" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                                   VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                                    </StackPanel>
+                                                    <TextBlock x:Name="ClipKeepValue" Text="上限 20 张" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                               VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                                <Slider x:Name="ClipKeepSlider" Style="{StaticResource ThinSlider}"
+                                                        Minimum="1" Maximum="500" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                        Margin="0,8,0,0" ValueChanged="ClipKeepChanged"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                                    <Button Style="{StaticResource Ghost}" Height="28" Padding="10,0" Margin="0,0,6,0"
+                                                            Click="OpenClipFolder" Content="打开临时目录"/>
+                                                    <Button Style="{StaticResource Ghost}" Height="28" Padding="10,0"
+                                                            Click="ClearClipHistory" Content="清空"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                    </StackPanel>
+
+                                </Grid>
+
+                                <!-- 识别与翻译 -->
+                                <Grid x:Name="PageServices" Visibility="Collapsed">
+                                    <Border Style="{StaticResource Card}" VerticalAlignment="Top">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="识别与翻译" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <Border x:Name="ServiceBadge" Background="{DynamicResource SuccessTint}" BorderBrush="{DynamicResource SuccessLine}" BorderThickness="1"
+                                                        CornerRadius="6" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="ServiceBadgeText" Text="离线可用" FontSize="10" Foreground="{DynamicResource Success}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="17" Margin="0,8,0,0"
+                                                       MaxWidth="640" HorizontalAlignment="Left"
+                                                       Text="点一张卡片就是选一家服务；免费的直接能用，要密钥的会在下面出现输入框。"/>
+
+                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,16,0,14"/>
+
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="文字识别" FontSize="12" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="OcrCurrent" FontSize="10.5" Foreground="{DynamicResource Ink4}"
+                                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                            </StackPanel>
+                                            <WrapPanel x:Name="OcrProviderGrid" Margin="0,10,0,2"/>
+
+                                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                                <TextBlock Text="翻译引擎" FontSize="12" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="TransCurrent" FontSize="10.5" Foreground="{DynamicResource Ink4}"
+                                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                            </StackPanel>
+                                            <Grid Margin="0,14,0,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="自动识别并翻译为" Margin="0,0,12,0" FontSize="11.5" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                                                <ComboBox Grid.Column="1" x:Name="TargetLanguagePicker" Width="112" MinHeight="28"
+                                                          Foreground="{DynamicResource Ink}" AutomationProperties.Name="翻译目标语言"
+                                                          SelectionChanged="PickLanguage">
+                                                    <ComboBox.ItemContainerStyle>
+                                                        <Style TargetType="ComboBoxItem">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                                                            <Setter Property="Padding" Value="10,5"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="ComboBoxItem">
+                                                                        <Border x:Name="ItemBackground" Padding="{TemplateBinding Padding}"
+                                                                                Background="Transparent">
+                                                                            <ContentPresenter/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsHighlighted" Value="True">
+                                                                                <Setter TargetName="ItemBackground" Property="Background" Value="{DynamicResource SurfaceActive}"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </ComboBox.ItemContainerStyle>
+                                                    <ComboBox.Template>
+                                                        <ControlTemplate TargetType="ComboBox">
+                                                            <Grid>
+                                                                <Border x:Name="LanguageBorder" CornerRadius="7" BorderBrush="{DynamicResource LineMid}"
+                                                                        BorderThickness="1" Background="{DynamicResource SurfaceSoft}"/>
+                                                                <DockPanel Margin="10,0" IsHitTestVisible="False">
+                                                                    <TextBlock DockPanel.Dock="Right" Text="⌄" VerticalAlignment="Center"/>
+                                                                    <ContentPresenter Content="{TemplateBinding SelectionBoxItem}"
+                                                                                      VerticalAlignment="Center"/>
+                                                                </DockPanel>
+                                                                <ToggleButton Focusable="False" ClickMode="Press"
+                                                                              IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                                                    <ToggleButton.Template>
+                                                                        <ControlTemplate TargetType="ToggleButton">
+                                                                            <Border Background="Transparent"/>
+                                                                        </ControlTemplate>
+                                                                    </ToggleButton.Template>
+                                                                </ToggleButton>
+                                                                <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}"
+                                                                       Placement="Bottom" AllowsTransparency="True" Focusable="False">
+                                                                    <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                                                            Background="{DynamicResource SurfaceActive}" BorderBrush="{DynamicResource LineMid}" BorderThickness="1"
+                                                                            CornerRadius="6" Padding="0,4">
+                                                                        <ScrollViewer MaxHeight="270">
+                                                                            <ItemsPresenter/>
+                                                                        </ScrollViewer>
+                                                                    </Border>
+                                                                </Popup>
+                                                            </Grid>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                                    <Setter TargetName="LanguageBorder" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </ComboBox.Template>
+                                                </ComboBox>
+                                                <TextBlock x:Name="LangHint" Grid.Column="2" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           VerticalAlignment="Center" Margin="14,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </Grid>
+                                            <WrapPanel x:Name="TranslateProviderGrid" Margin="0,10,0,2"/>
+
+
+                                            <Border x:Name="ProviderConfig" Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                    CornerRadius="11" Padding="14,12" Margin="0,14,0,0">
+                                                <StackPanel>
+                                                    <Grid>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto"/>
+                                                            <RowDefinition Height="Auto"/>
+                                                        </Grid.RowDefinitions>
+                                                        <DockPanel>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                                <Button Content="测免费翻译" Style="{StaticResource Ghost}" Height="28"
+                                                                        Padding="11,0" Click="ProbeFreeTranslates"/>
+                                                                <Button Content="自检这一项" Style="{StaticResource Ghost}" Height="28"
+                                                                        Padding="11,0" Margin="6,0,0,0" Click="RunSelfTest"/>
+                                                            </StackPanel>
+                                                            <TextBlock x:Name="ProviderConfigTitle" FontSize="12"
+                                                                       FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                        </DockPanel>
+                                                        <TextBlock x:Name="ProviderConfigHint" Grid.Row="1" FontSize="10.5"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="15"
+                                                                   Margin="0,5,0,0"/>
+                                                    </Grid>
+                                                    <StackPanel x:Name="ProviderFields" Margin="0,10,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,16,0,14"/>
+
+                                            <Grid Margin="0,0,0,10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="译文呈现" FontSize="11.5" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                    <Button x:Name="LayoutOverlay" Style="{StaticResource Chip}" Content="覆盖原图"
+                                                            Click="PickLayout" Tag="Overlay" Margin="0,0,6,0"/>
+                                                    <Button x:Name="LayoutPanels" Style="{StaticResource Chip}" Content="左右对照"
+                                                            Click="PickLayout" Tag="Panels"/>
+                                                </StackPanel>
+                                                <TextBlock x:Name="LayoutNote" Grid.Column="2" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           VerticalAlignment="Center" Margin="14,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </Grid>
+
+
+
+                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,16,0,14"/>
+                                            <DockPanel>
+                                                <Button Content="自检当前组合" Style="{StaticResource Primary}" Height="34" Padding="16,0"
+                                                        DockPanel.Dock="Left" Click="RunSelfTest" Margin="0,0,14,0"/>
+                                                <TextBlock x:Name="ServiceStatus" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <!-- 自定义 API -->
+                                <Grid x:Name="PageApi" Visibility="Collapsed">
+                                    <Border Style="{StaticResource Card}" VerticalAlignment="Top">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition/>
+                                                <ColumnDefinition Width="14"/>
+                                                <ColumnDefinition/>
+                                                <ColumnDefinition Width="14"/>
+                                                <ColumnDefinition/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.ColumnSpan="5">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="自定义 API" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                    <Border Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" CornerRadius="6"
+                                                            Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="OPENAI 兼容" FontSize="9.5" Foreground="{DynamicResource Ink3}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock FontSize="11.5" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="17" Margin="0,7,0,0"
+                                                           MaxWidth="700" HorizontalAlignment="Left" Text="任意 OpenAI 兼容服务都能填。本机或局域网（127.0.0.1、192.168.x、10.x）的 Ollama、LM Studio、llama.cpp、vLLM 可以不留 Key。文本翻译和视觉识图默认共用这套连接，也可以给视觉模型单独填一套接口与密钥。"/>
+                                            </StackPanel>
+
+
+                                            <!-- 两个页签：点哪个显示哪个 -->
+                                            <StackPanel Grid.Row="2" Grid.ColumnSpan="5" Margin="0,16,0,0"
+                                                        Orientation="Horizontal">
+                                                <Button x:Name="ApiTabText" Content="文本模型（翻译用）" Tag="text"
+                                                        Style="{StaticResource Primary}" Height="30" Padding="14,0"
+                                                        Click="ApiTabClick"/>
+                                                <Button x:Name="ApiTabVision" Content="视觉模型（识图用）" Tag="vision"
+                                                        Style="{StaticResource Ghost}" Height="30" Padding="14,0"
+                                                        Margin="8,0,0,0" Click="ApiTabClick"/>
+                                            </StackPanel>
+
+                                            <!-- 文本模型 -->
+                                            <StackPanel x:Name="ApiTextPanel" Grid.Row="3" Grid.ColumnSpan="5" Margin="0,14,0,0">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="70"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="配置方案" FontSize="10.5" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                                    <WrapPanel x:Name="ProfileHost" Grid.Column="1" Orientation="Horizontal"/>
+                                                </Grid>
+                                                <Grid Margin="0,4,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition/>
+                                                        <ColumnDefinition Width="14"/>
+                                                        <ColumnDefinition/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Text="接口地址（填到 /v1 即可）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
+                                                        <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                                Padding="9,0" Height="30" Margin="0,5,0,0">
+                                                            <TextBox x:Name="ApiBaseBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink2}"
+                                                                     FontFamily="Cascadia Mono, Consolas" FontSize="11.5" VerticalContentAlignment="Center"
+                                                                     LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="API Key（本机模型可留空）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
+                                                        <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                                Padding="9,0" Height="30" Margin="0,5,0,0">
+                                                            <PasswordBox x:Name="ApiKeyBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink2}"
+                                                                         FontSize="11.5" VerticalContentAlignment="Center" PasswordChar="●"
+                                                                         LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <StackPanel Margin="0,12,0,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="文本模型" FontSize="10.5" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                                        <Button Content="拉取模型" Style="{StaticResource Ghost}" Height="20"
+                                                                Padding="7,0" Margin="8,0,0,0" FontSize="10" Click="PullModels"/>
+                                                    </StackPanel>
+                                                    <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                            Padding="9,0" Height="30" Margin="0,5,0,0" Width="360" HorizontalAlignment="Left">
+                                                        <TextBox x:Name="ChatModelBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink2}"
+                                                                 FontFamily="Cascadia Mono, Consolas" FontSize="11.5" VerticalContentAlignment="Center"
+                                                                 LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </StackPanel>
+
+                                            <!-- 视觉模型 -->
+                                            <StackPanel x:Name="ApiVisionPanel" Grid.Row="3" Grid.ColumnSpan="5" Margin="0,14,0,0"
+                                                        Visibility="Collapsed">
+                                                <TextBlock Text="留空则不能选视觉模型；也可以给识图单独用一套接口与密钥（默认沿用文本接口）。"
+                                                           FontSize="10.5" Foreground="{DynamicResource Ink5}" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="70"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="配置方案" FontSize="10.5" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                                    <WrapPanel x:Name="VisionProfileHost" Grid.Column="1" Orientation="Horizontal"/>
+                                                </Grid>
+                                                <Grid Margin="0,4,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition/>
+                                                        <ColumnDefinition Width="14"/>
+                                                        <ColumnDefinition/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Text="视觉接口地址（留空沿用上面的文本接口）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
+                                                        <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                                Padding="9,0" Height="30" Margin="0,5,0,0">
+                                                            <TextBox x:Name="VisionBaseBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink2}"
+                                                                     FontFamily="Cascadia Mono, Consolas" FontSize="11.5" VerticalContentAlignment="Center"
+                                                                     LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="视觉 API Key（留空沿用上面的密钥）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
+                                                        <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                                Padding="9,0" Height="30" Margin="0,5,0,0">
+                                                            <PasswordBox x:Name="VisionKeyBox" Background="Transparent" BorderThickness="0"
+                                                                         Foreground="{DynamicResource Ink2}" FontSize="11.5" VerticalContentAlignment="Center"
+                                                                         PasswordChar="●" LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <StackPanel Margin="0,12,0,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="视觉模型" FontSize="10.5" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                                        <Button Content="拉取模型" Style="{StaticResource Ghost}" Height="20"
+                                                                Padding="7,0" Margin="8,0,0,0" FontSize="10" Click="PullModels"/>
+                                                    </StackPanel>
+                                                    <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                            Padding="9,0" Height="30" Margin="0,5,0,0" Width="360" HorizontalAlignment="Left">
+                                                        <TextBox x:Name="VisionModelBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink2}"
+                                                                 FontFamily="Cascadia Mono, Consolas" FontSize="11.5" VerticalContentAlignment="Center"
+                                                                 LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel x:Name="ModelPickerPanel" Grid.Row="5" Grid.ColumnSpan="5"
+                                                        Margin="0,12,0,0" Visibility="Collapsed">
+                                                <TextBlock x:Name="ModelPickerHint" FontSize="10.5" Foreground="{DynamicResource Ink4}"
+                                                           TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                                <WrapPanel x:Name="ModelPicker"/>
+                                            </StackPanel>
+
+                                            <DockPanel Grid.Row="6" Grid.ColumnSpan="5" Margin="0,14,0,0">
+                                                <Button Content="测试翻译" Style="{StaticResource Primary}" Height="34" Padding="16,0"
+                                                        DockPanel.Dock="Left" Click="TestApi"/>
+                                                <TextBlock x:Name="ApiStatus" FontSize="10.5" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"
+                                                           Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+
+                                <Grid x:Name="PageTranslationServices" Visibility="Collapsed">
+                                    <Border Style="{StaticResource Card}" VerticalAlignment="Top">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,14">
+                                                <Button Content="配置默认引擎和凭证" DockPanel.Dock="Right" Style="{StaticResource Ghost}"
+                                                        Height="30" Click="OpenTranslationEngineSettings"/>
+                                                <TextBlock Text="翻译服务" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <StackPanel x:Name="TranslationServicesHost"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <StackPanel x:Name="PageAbout" Visibility="Collapsed">
+                                    <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,0,0,14">
+                                        <StackPanel>
+                                            <TextBlock Text="关于 kakapia" FontSize="17" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="AboutVersion" Text="kakapia" FontSize="11.5" Foreground="{DynamicResource Ink3}" Margin="0,6,0,0"/>
+                                            <TextBlock Text="截图、贴图、标注、录屏、文字识别与翻译"
+                                                       FontSize="12" Foreground="{DynamicResource Ink3}" Margin="0,5,0,0"/>
+                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,14"/>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <TextBlock Text="微信 OCR · 本地 PaddleOCR" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Ink3}"/>
+                                                <TextBlock Text="文字识别" FontSize="11" Foreground="{DynamicResource Ink4}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <TextBlock Text="ScreenRecorderLib" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Ink3}"/>
+                                                <TextBlock Text="录屏" FontSize="11" Foreground="{DynamicResource Ink4}"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <TextBlock Text=".NET 11 · WPF · x64" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Ink3}"/>
+                                                <TextBlock Text="运行时" FontSize="11" Foreground="{DynamicResource Ink4}"/>
+                                            </DockPanel>
+                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,14"/>
+                                            <TextBlock Text="默认保存：图片\kakapia，可在「常规」更改。" Foreground="{DynamicResource Ink3}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="临时复制：%LOCALAPPDATA%\kakapia\clipboard，默认关闭。" Foreground="{DynamicResource Ink3}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource Card}" VerticalAlignment="Top">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="数据与隐私" FontSize="13" FontWeight="SemiBold"/>
+                                                <Border Background="{DynamicResource SuccessTint}" BorderBrush="{DynamicResource SuccessLine}" BorderThickness="1" CornerRadius="6"
+                                                        Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="数据处理" FontSize="10" Foreground="{DynamicResource Success}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <UniformGrid Grid.Row="1" Columns="3" Margin="0,14,0,0" VerticalAlignment="Top">
+                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="10" Padding="13,12" Margin="0,0,10,0">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Border Width="3" Height="13" CornerRadius="2" Background="{DynamicResource AccentDeep}"
+                                                                    VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                            <TextBlock Text="截图与识别" FontSize="12" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="微信 OCR 和 PaddleOCR 可离线运行。选择云识别时会向该服务发送图片。" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,9,0,0"/>
+                                                        <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,9"/>
+                                                        <TextBlock Text="· 复制截图的磁盘历史默认关闭" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16"/>
+                                                        <TextBlock Text="· 粘贴板写入由你手动触发" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="10" Padding="13,12" Margin="0,0,10,0">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Border Width="3" Height="13" CornerRadius="2" Background="{DynamicResource AccentDeep}"
+                                                                    VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                            <TextBlock Text="翻译" FontSize="12" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="只把识别出的纯文字发给翻译服务，不带图片。" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,9,0,0"/>
+                                                        <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,9"/>
+                                                        <TextBlock Text="· 只向选中的翻译服务发送文字" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16"/>
+                                                        <TextBlock Text="· 译文可贴回原图或左右对照" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="10" Padding="13,12">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Border Width="3" Height="13" CornerRadius="2" Background="{DynamicResource AccentDeep}"
+                                                                    VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                            <TextBlock Text="录制与保存" FontSize="12" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="MP4 / GIF 直接写入保存目录，不上传任何服务器。" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,9,0,0"/>
+                                                        <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,9"/>
+                                                        <TextBlock Text="· 录制编码在本机完成" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16"/>
+                                                        <TextBlock Text="· 更换保存目录后，旧文件留在原位置" FontSize="11"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </UniformGrid>
+                                            <Border Grid.Row="2" Background="{DynamicResource SurfaceInset}" CornerRadius="9" Padding="11,8" Margin="0,14,0,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xEB22;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                                               Foreground="{DynamicResource Success}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <TextBlock Text="云端识别向所选服务发送图片，文字翻译向所选服务发送原文。"
+                                                               FontSize="11" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- 工具栏顺序 -->
+                                <Grid x:Name="PageToolbar" Visibility="Collapsed">
+                                    <Border Style="{StaticResource Card}" VerticalAlignment="Top">
+                                        <StackPanel>
+                                            <TextBlock Text="工具栏" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="17"
+                                                       Margin="0,7,0,0" MaxWidth="640" HorizontalAlignment="Left"
+                                                       Text="拖到同一栏可排序，拖到另一栏可更改工具位置。也可右键移动或移除。"/>
+                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,14,0,12"/>
+                                            <Border Background="{DynamicResource SurfaceInset}" CornerRadius="9" Padding="8">
+                                                <WrapPanel x:Name="ToolbarOrderHost" Orientation="Horizontal" Background="Transparent" MinHeight="51"/>
+                                            </Border>
+                                            <TextBlock Text="更多菜单" FontSize="12" Margin="0,14,0,6"/>
+                                            <WrapPanel x:Name="ToolbarMoreHost" Orientation="Horizontal" Background="{DynamicResource SurfaceInset}" MinHeight="51"/>
+                                            <TextBlock Text="可添加" FontSize="12" Margin="0,14,0,6"/>
+                                            <WrapPanel x:Name="ToolbarAddHost" Orientation="Horizontal" Background="{DynamicResource SurfaceInset}" MinHeight="51"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                                <Button Content="恢复默认" Style="{StaticResource Ghost}" Height="30" Padding="12,0"
+                                                        Click="ResetToolbarOrder"/>
+                                                <TextBlock x:Name="ToolbarOrderHint" FontSize="10.5" Foreground="{DynamicResource Ink4}"
+                                                           VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

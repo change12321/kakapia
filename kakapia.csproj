@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <SatelliteResourceLanguages>zh-Hans;zh-Hant</SatelliteResourceLanguages>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <Version>1.0.5</Version>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <AssemblyName>kakapia</AssemblyName>
+    <RootNamespace>Kakapia</RootNamespace>
+    <ApplicationIcon>Assets/kakapia.ico</ApplicationIcon>
+    <Product>kakapia</Product>
+    <DefaultItemExcludes>$(DefaultItemExcludes);release/**;verify/**;.tmpwork/**</DefaultItemExcludes>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets/tabler-icons.ttf" />
+    <Resource Include="Assets/kakapia.ico;Assets/kakapia.png" />
+    <PackageReference Include="RapidOcrNet" Version="4.2.0" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <Reference Include="ScreenRecorderLib"><HintPath>Dependencies/ScreenRecorderLib.dll</HintPath><Private>true</Private></Reference>
+    <!-- 微信 OCR：ZGGSONG/WeChatOcr 的封装库（net8.0-windows），驱动随包的 WeChatOCR.exe -->
+    <Reference Include="WeChatOcr"><HintPath>Dependencies/WeChatOcr.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Google.Protobuf"><HintPath>Dependencies/Google.Protobuf.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>Dependencies/Newtonsoft.Json.dll</HintPath><Private>true</Private></Reference>
+    <None Update="Models/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="wco_data/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    RapidOcrNet 4.2.0 的 build/RapidOcrNet.targets 里有两个 SetTargets（CopyModelsBuild / CopyModelsPublish），
+    会把 NuGet 包内的 models\v5\* 无条件复制到输出目录和 publish 目录，约 13 MB。
+    本项目自带 Models 根目录下的 PP-OCRv5 中文模型，代码只读那一层，v5（latin）从来没用上，
+    所以构建完直接把这份复制品删掉，别让它进发行包。
+  -->
+  <Target Name="DropBundledModelsFromBuild" AfterTargets="CopyModelsBuild">
+    <RemoveDir Directories="$(TargetDir)Models\v5" Condition="Exists('$(TargetDir)Models\v5')" />
+  </Target>
+  <Target Name="DropBundledModelsFromPublish" AfterTargets="CopyModelsPublish">
+    <RemoveDir Directories="$(PublishDir)Models\v5" Condition="Exists('$(PublishDir)Models\v5')" />
+  </Target>
+</Project>
+
+
+
+
+
+

@@ -1,0 +1,481 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Kakapia;
+
+internal sealed partial class CaptureWindow
+{
+    private sealed class Surface(CaptureWindow owner) : FrameworkElement
+    {
+        private static readonly Brush IdleShade = Shade(154);
+        private static readonly Brush SelectionShade = Shade(116);
+
+        private static Brush Shade(byte opacity)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(opacity, 0, 0, 0));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static void ShadeOutside(DrawingContext dc, Rect desktop, Rect highlight, Brush brush)
+        {
+            highlight.Intersect(desktop);
+            if (highlight.IsEmpty)
+            {
+                dc.DrawRectangle(brush, null, desktop);
+                return;
+            }
+            dc.DrawRectangle(brush, null, new Rect(0, 0, desktop.Width, highlight.Top));
+            dc.DrawRectangle(brush, null, new Rect(0, highlight.Bottom, desktop.Width, desktop.Height - highlight.Bottom));
+            dc.DrawRectangle(brush, null, new Rect(0, highlight.Top, highlight.Left, highlight.Height));
+            dc.DrawRectangle(brush, null, new Rect(highlight.Right, highlight.Top, desktop.Width - highlight.Right, highlight.Height));
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);
+            var desktop = new Rect(RenderSize);
+            dc.DrawRectangle(Brushes.Transparent, null, desktop);
+            Rect highlight = owner.selection.IsEmpty ? owner.hoveredWindow : owner.selection;
+            if (owner.applyPin == null)
+                ShadeOutside(dc, desktop, highlight, owner.selection.IsEmpty ? IdleShade : SelectionShade);
+            if (owner.selection.IsEmpty)
+            {
+                var accent = new SolidColorBrush(Color.FromArgb(150, 92, 128, 255));
+                dc.DrawRectangle(null, new Pen(accent, 2), new Rect(1, 1,
+                    Math.Max(0, ActualWidth - 2), Math.Max(0, ActualHeight - 2)));
+                if (!highlight.IsEmpty)
+                    dc.DrawRectangle(null, new Pen(new SolidColorBrush(Blue), 2), highlight);
+                if (owner.pointerMoved && highlight.IsEmpty)
+                {
+                    var guide = new Pen(new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), 1);
+                    dc.DrawLine(guide, new Point(0, owner.pointer.Y), new Point(ActualWidth, owner.pointer.Y));
+                    dc.DrawLine(guide, new Point(owner.pointer.X, 0), new Point(owner.pointer.X, ActualHeight));
+                }
+                if (highlight.IsEmpty)
+                    DrawIdleHint(dc);
+                return;
+            }
+            owner.DrawImageAndMarks(dc, export: false);
+            var blue = new SolidColorBrush(Blue);
+            dc.DrawRoundedRectangle(null, new Pen(blue, 2), owner.selection, owner.rounding, owner.rounding);
+            bool small = owner.selection.Width < 120 || owner.selection.Height < 80;
+            foreach (var handle in owner.applyPin == null ? owner.Handles() : [])
+            {
+                // 小选区（高 30px 那种）只画四个角，八颗手柄会把字压住。
+                if (small && (Math.Abs(handle.X - (owner.selection.Left + owner.selection.Width / 2)) < .5
+                              || Math.Abs(handle.Y - (owner.selection.Top + owner.selection.Height / 2)) < .5))
+                    continue;
+                dc.DrawEllipse(blue, new Pen(Brushes.White, 1.2), handle, 4.5, 4.5);
+            }
+
+            if (owner.selectedMark is { } picked && owner.marks.Contains(picked))
+            {
+                var frame = owner.MarkBounds(picked);
+                frame.Inflate(4, 4);
+                var dashed = new Pen(new SolidColorBrush(Color.FromArgb(235, 47, 128, 247)), 1.4)
+                {
+                    DashStyle = new DashStyle([3, 3], 0)
+                };
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(18, 47, 128, 247)), dashed, frame, 4, 4);
+                foreach (var handle in owner.MarkHandlesFor(picked))
+                {
+                    if (picked.Tool is Tool.Arrow or Tool.Line)
+                        dc.DrawEllipse(Brushes.White, new Pen(blue, 1.8), handle, 4.5, 4.5);
+                    else
+                        dc.DrawRectangle(Brushes.White, new Pen(blue, 1.4),
+                            new Rect(handle.X - 3, handle.Y - 3, 6, 6));
+                }
+            }
+
+            if (owner.toast is { } message)
+            {
+                var toastText = Text(message, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 13, Brushes.White);
+                double tx = (ActualWidth - toastText.Width) / 2;
+                double ty = ActualHeight - 74;
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(235, 28, 34, 45)), null,
+                    new Rect(tx - 16, ty - 9, toastText.Width + 32, toastText.Height + 18), 10, 10);
+                dc.DrawText(toastText, new Point(tx, ty));
+            }
+
+            var selection = owner.selection;
+            string size = $"{selection.Width * owner.frame.Image.PixelWidth / owner.ImageBounds.Width:F0} × " +
+                $"{selection.Height * owner.frame.Image.PixelHeight / owner.ImageBounds.Height:F0} px";
+            if (owner.ratio > 0)
+                size += $"   {owner.ratio:0.##}:1";
+            var label = Text(size, new Typeface("Segoe UI Variable Text"), 11, Brushes.White);
+            var point = new Point(selection.X + 7, Math.Max(7, selection.Top - 27));
+            dc.DrawRoundedRectangle(Solid(0x28, 0x34, 0x45), null,
+                new Rect(point.X - 7, point.Y - 3, label.Width + 14, label.Height + 6), 6, 6);
+            dc.DrawText(label, point);
+
+            if (owner.busy is { } busyText)
+            {
+                var busyLabel = Text(busyText, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 13, Brushes.White);
+                double bx = selection.X + (selection.Width - busyLabel.Width) / 2;
+                double by = selection.Y + Math.Max(12, (selection.Height - busyLabel.Height) / 2);
+                var busyFrame = new Rect(bx - 18, by - 10, busyLabel.Width + 36, busyLabel.Height + 20);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(232, 26, 32, 43)),
+                    new Pen(new SolidColorBrush(Color.FromArgb(120, 93, 107, 232)), 1), busyFrame, 10, 10);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(255, 93, 107, 232)), null,
+                    new Point(bx - 8, by + busyLabel.Height / 2), 3.5, 3.5);
+                dc.DrawText(busyLabel, new Point(bx, by));
+            }
+
+            if (!owner.dragging && owner.active == null && selection.Top > 64)
+            {
+                string hint = owner.selectedMark != null
+                    ? "拖动移动 · 方向键微调 · Delete 删除 · 选中后再点一下改文字"
+                    : "滚动长截图：框选后滚轮往下滚 · Enter 复制 · Ctrl+S 保存 · Ctrl+Z 撤销";
+                var hintText = Text(hint, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 12,
+                    new SolidColorBrush(Color.FromArgb(240, 255, 255, 255)));
+                double hx = (ActualWidth - hintText.Width) / 2;
+                double hy = 14;
+                var hintFrame = new Rect(hx - 14, hy - 7, hintText.Width + 28, hintText.Height + 14);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(228, 26, 32, 43)),
+                    new Pen(new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)), 1), hintFrame, 9, 9);
+                dc.DrawText(hintText, new Point(hx, hy));
+            }
+        }
+
+        /// <summary>还没框选时的顶部说明卡：标题 + 一句提示 + 两个键帽。</summary>
+        private void DrawIdleHint(DrawingContext dc)
+        {
+            string subtitle = owner.initialMode switch
+            {
+                CaptureMode.Scroll => "选好后用滚轮往下滚，停手就自动拼一屏",
+                CaptureMode.Recording => "选好后挑 MP4 或 GIF，再点开始录制",
+                CaptureMode.TextRecognition => "选好后自动识别，结果左图右文对照",
+                _ => "窗口悬停时高亮，单击选中，拖动可自由框选"
+            };
+            var title = Text("选择要截取的窗口或区域",
+                new Typeface(new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                15, Brushes.White);
+            var note = Text(subtitle, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 11.5,
+                new SolidColorBrush(Color.FromArgb(198, 255, 255, 255)));
+            double width = Math.Max(title.Width, note.Width) + 44;
+            double height = 94;
+            double x = Math.Round((ActualWidth - width) / 2);
+            double y = Math.Max(26, Math.Round(ActualHeight * .13));
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(238, 20, 24, 32)),
+                new Pen(new SolidColorBrush(Color.FromArgb(72, 255, 255, 255)), 1), new Rect(x, y, width, height), 14, 14);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(255, 93, 107, 232)), null, new Point(x + 23, y + 25), 4, 4);
+            dc.DrawText(title, new Point(x + 35, y + 16));
+            dc.DrawText(note, new Point(x + 22, y + 41));
+            double keyX = Keycap(dc, "Esc", "取消", x + 22, y + 62);
+            Keycap(dc, "空格", "整屏", keyX + 7, y + 62);
+        }
+
+        private static double Keycap(DrawingContext dc, string keys, string label, double x, double y)
+        {
+            var key = Text(keys, new Typeface("Cascadia Mono, Consolas"), 10.5, new SolidColorBrush(Color.FromArgb(236, 255, 255, 255)));
+            var labelText = Text(label, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 10.5,
+                new SolidColorBrush(Color.FromArgb(168, 255, 255, 255)));
+            double width = key.Width + labelText.Width + 24;
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(58, 255, 255, 255)),
+                new Pen(new SolidColorBrush(Color.FromArgb(74, 255, 255, 255)), 1), new Rect(x, y, width, 24), 7, 7);
+            dc.DrawText(key, new Point(x + 9, y + 5));
+            dc.DrawText(labelText, new Point(x + 9 + key.Width + 7, y + 5));
+            return x + width;
+        }
+    }
+
+    private void DrawImageAndMarks(DrawingContext dc, bool export)
+    {
+        dc.PushClip(new RectangleGeometry(selection, rounding, rounding));
+        if (export || applyPin != null) dc.DrawImage(frame.Image, ImageBounds);
+        // 图片翻译的结果直接画在选区原位，屏幕和导出走同一条路径。
+        if (translatedOverlay != null)
+            dc.DrawImage(translatedOverlay, selection);
+        foreach (var mark in marks)
+            DrawMark(dc, mark);
+        if (!export && active != null)
+            DrawMark(dc, active);
+        if (border > 0)
+            dc.DrawRoundedRectangle(null, new Pen(Brushes.Black, border * 2), selection, rounding, rounding);
+        dc.Pop();
+    }
+
+    private void DrawShadow(DrawingContext dc, Rect shape)
+    {
+        int steps = (int)Math.Ceiling(shadow);
+        for (int i = steps; i > 0; i--)
+        {
+            var band = shape;
+            band.Inflate(i, i);
+            byte alpha = (byte)Math.Clamp(Math.Round(72 / shadow * (1.2 - i / shadow)), 1, 72);
+            dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0)), 2),
+                band, rounding + i, rounding + i);
+        }
+    }
+
+    private static void DrawSpotlight(DrawingContext dc, Rect viewport, Rect hole)
+    {
+        hole.Intersect(viewport);
+        if (!hole.IsEmpty)
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)), null,
+                new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(viewport), new RectangleGeometry(hole)));
+    }
+
+    private void DrawMark(DrawingContext dc, Mark mark, Rect? viewport = null)
+    {
+        var brush = new SolidColorBrush(mark.Color);
+        // DashCap 用圆头：点线的 dash 长度是 0，平头画出来什么都看不见，圆头才是一颗颗圆点。
+        var pen = new Pen(brush, mark.Thickness)
+        {
+            DashStyle = mark.Dash, LineJoin = PenLineJoin.Round,
+            DashCap = PenLineCap.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+        };
+        var rect = Bounds(mark.Points);
+        var first = mark.Points[0];
+        var last = mark.Points[^1];
+        switch (mark.Tool)
+        {
+            case Tool.Spotlight:
+                DrawSpotlight(dc, viewport ?? selection, rect);
+                break;
+            case Tool.CutStrip:
+                rect.Intersect(selection);
+                if (!rect.IsEmpty)
+                    dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(105, 235, 75, 65)), null,
+                        new Rect(selection.Left, rect.Top, selection.Width, rect.Height));
+                break;
+            case Tool.Rectangle:
+                dc.DrawRoundedRectangle(mark.Filled ? brush : null, pen, rect, mark.Radius, mark.Radius);
+                break;
+            case Tool.Ellipse:
+                dc.DrawEllipse(mark.Filled ? brush : null, pen, new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2),
+                    rect.Width / 2, rect.Height / 2);
+                break;
+            case Tool.Pen:
+            case Tool.Line:
+            case Tool.Highlight:
+                if (mark.Tool == Tool.Highlight)
+                    brush.Opacity = .36;
+                DrawStroke(dc, pen, mark.Points);
+                break;
+            case Tool.Arrow:
+                DrawArrowShaft(dc, pen, first, last, mark.ArrowStyle);
+                DrawArrowEnds(dc, pen, first, last, mark.ArrowStyle);
+                break;
+            case Tool.Text:
+            case Tool.Watermark:
+                if (mark.Tool == Tool.Watermark)
+                    brush.Opacity = .4;
+                dc.DrawText(Text(mark.Text, mark.Typeface, mark.FontSize, brush), first);
+                break;
+            case Tool.Number:
+                double radius = Math.Max(11, mark.FontSize * .52);
+                dc.DrawEllipse(brush, null, first, radius, radius);
+                var number = Text(mark.Text, mark.Typeface, radius, Brushes.White);
+                dc.DrawText(number, new Point(first.X - number.Width / 2, first.Y - number.Height / 2));
+                break;
+            case Tool.Mosaic:
+            case Tool.Blur:
+            case Tool.Magnifier:
+            case Tool.Inpaint:
+                if (mark.BrushMask)
+                {
+                    var mask = new StreamGeometry();
+                    using (var context = mask.Open())
+                    {
+                        context.BeginFigure(first, false, false);
+                        if (mark.Points.Count == 1)
+                            context.LineTo(first + new Vector(.1, .1), true, false);
+                        else
+                            context.PolyLineTo(mark.Points.GetRange(1, mark.Points.Count - 1), true, true);
+                    }
+                    var stroke = new Pen(Brushes.Black, Math.Max(8, mark.Thickness * 3))
+                    {
+                        StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
+                    };
+                    var clip = mask.GetWidenedPathGeometry(stroke);
+                    dc.PushClip(clip);
+                    DrawRasterEffect(dc, mark, clip.Bounds);
+                    dc.Pop();
+                }
+                else
+                    DrawRasterEffect(dc, mark, rect);
+                break;
+            case Tool.Eraser when active == mark:
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(35, 47, 128, 247)), new Pen(new SolidColorBrush(Blue), 1)
+                    { DashStyle = DashStyles.Dash }, rect);
+                break;
+        }
+    }
+
+    private void DrawRasterEffect(DrawingContext dc, Mark mark, Rect rect)
+    {
+        var bounds = ImageBounds;
+        rect.Intersect(bounds);
+        if (rect.IsEmpty || rect.Width < 2 || rect.Height < 2)
+            return;
+        double sx = frame.Image.PixelWidth / bounds.Width;
+        double sy = frame.Image.PixelHeight / bounds.Height;
+        var src = new Int32Rect((int)((rect.X - bounds.X) * sx), (int)((rect.Y - bounds.Y) * sy),
+            Math.Max(1, (int)(rect.Width * sx)), Math.Max(1, (int)(rect.Height * sy)));
+        BitmapSource crop = new CroppedBitmap(frame.Image, src);
+        if (mark.Tool == Tool.Inpaint)
+        {
+            dc.DrawImage(FillFromEdges(src), rect);
+            return;
+        }
+        if (mark.Tool == Tool.Magnifier)
+        {
+            var inner = new Int32Rect(src.X + src.Width / 4, src.Y + src.Height / 4,
+                Math.Max(1, src.Width / 2), Math.Max(1, src.Height / 2));
+            dc.PushClip(new EllipseGeometry(rect));
+            dc.DrawImage(new CroppedBitmap(frame.Image, inner), rect);
+            dc.Pop();
+            dc.DrawGeometry(null, new Pen(new SolidColorBrush(mark.Color), 2), new EllipseGeometry(rect));
+            return;
+        }
+        double factor = Math.Max(2, mark.Thickness);
+        var reduced = new TransformedBitmap(crop, new ScaleTransform(
+            Math.Max(1, src.Width / factor) / src.Width, Math.Max(1, src.Height / factor) / src.Height));
+        if (mark.Tool == Tool.Mosaic)
+        {
+            dc.PushGuidelineSet(new GuidelineSet([rect.Left, rect.Right], [rect.Top, rect.Bottom]));
+            var drawing = new DrawingVisual();
+            RenderOptions.SetBitmapScalingMode(drawing, BitmapScalingMode.NearestNeighbor);
+            using (var pixels = drawing.RenderOpen())
+                pixels.DrawImage(reduced, new Rect(0, 0, rect.Width, rect.Height));
+            var mosaic = new RenderTargetBitmap(src.Width, src.Height, 96 * sx, 96 * sy, PixelFormats.Pbgra32);
+            mosaic.Render(drawing);
+            dc.DrawImage(mosaic, rect);
+            dc.Pop();
+        }
+        else
+            dc.DrawImage(reduced, rect);
+    }
+
+    private BitmapSource FillFromEdges(Int32Rect source)
+    {
+        int left = Math.Max(0, source.X - 1);
+        int top = Math.Max(0, source.Y - 1);
+        int right = Math.Min(frame.Image.PixelWidth - 1, source.X + source.Width);
+        int bottom = Math.Min(frame.Image.PixelHeight - 1, source.Y + source.Height);
+        var region = new CroppedBitmap(frame.Image, new Int32Rect(left, top, right - left + 1, bottom - top + 1));
+        var converted = new FormatConvertedBitmap(region, PixelFormats.Bgra32, null, 0);
+        int stride = converted.PixelWidth * 4;
+        var edges = new byte[stride * converted.PixelHeight];
+        converted.CopyPixels(edges, stride, 0);
+        var pixels = new byte[checked(source.Width * source.Height * 4)];
+        for (int y = 0; y < source.Height; y++)
+        {
+            int sy = (y + source.Y - top) * stride;
+            double topWeight = 1d / (y + 1);
+            double bottomWeight = 1d / (source.Height - y);
+            topWeight *= topWeight;
+            bottomWeight *= bottomWeight;
+            for (int x = 0; x < source.Width; x++)
+            {
+                int sx = (x + source.X - left) * 4;
+                double leftWeight = 1d / (x + 1);
+                double rightWeight = 1d / (source.Width - x);
+                leftWeight *= leftWeight;
+                rightWeight *= rightWeight;
+                double sum = leftWeight + rightWeight + topWeight + bottomWeight;
+                int to = (y * source.Width + x) * 4;
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    double value = edges[sy + channel] * leftWeight
+                        + edges[sy + stride - 4 + channel] * rightWeight
+                        + edges[sx + channel] * topWeight
+                        + edges[edges.Length - stride + sx + channel] * bottomWeight;
+                    pixels[to + channel] = (byte)Math.Round(value / sum);
+                }
+                pixels[to + 3] = 255;
+            }
+        }
+        return BitmapSource.Create(source.Width, source.Height, 96, 96, PixelFormats.Bgra32, null, pixels, source.Width * 4);
+    }
+
+    private static void DrawStroke(DrawingContext dc, Pen pen, List<Point> points)
+    {
+        var figure = new StreamGeometry();
+        using (var shape = figure.Open())
+        {
+            shape.BeginFigure(points[0], false, false);
+            if (points.Count == 1)
+                shape.LineTo(points[0] + new Vector(0.1, 0.1), true, false);
+            else
+                shape.PolyLineTo(points.GetRange(1, points.Count - 1), true, true);
+        }
+        pen.StartLineCap = pen.EndLineCap = PenLineCap.Round;
+        dc.DrawGeometry(null, pen, figure);
+    }
+
+    /// <summary>箭头尺长：细线别用 3px 的小尖，粗线也别长成一把扇子。</summary>
+    private static double ArrowHeadLength(Pen pen) => Math.Clamp(10 + pen.Thickness * 2.6, 11, 42);
+
+    /// <summary>实心箭头要把杆子收在箭尖里面一点，不然线头会从尖上戳出来。</summary>
+    private static void DrawArrowShaft(DrawingContext dc, Pen pen, Point start, Point end, ArrowStyle style)
+    {
+        if (style == ArrowStyle.Plain)
+        {
+            dc.DrawLine(pen, start, end);
+            return;
+        }
+        var direction = end - start;
+        double length = direction.Length;
+        if (length < 1)
+            return;
+        double trim = Math.Min(ArrowHeadLength(pen) * .68, length * .9);
+        direction.Normalize();
+        dc.DrawLine(pen, start, end - direction * trim);
+    }
+
+    private static void DrawArrowEnds(DrawingContext dc, Pen pen, Point start, Point end, ArrowStyle style)
+    {
+        if (style == ArrowStyle.Plain)
+            return;
+        ArrowHead(dc, pen, start, end, style);
+        if (style is ArrowStyle.OpenBoth or ArrowStyle.FilledBoth or ArrowStyle.BarBoth)
+            ArrowHead(dc, pen, end, start, style);
+        else if (style == ArrowStyle.OpenBar)
+            ArrowHead(dc, pen, end, start, ArrowStyle.BarBoth);
+    }
+
+    private static void ArrowHead(DrawingContext dc, Pen pen, Point from, Point to, ArrowStyle style)
+    {
+        var direction = to - from;
+        if (direction.Length < 1)
+            return;
+        double length = Math.Min(direction.Length, ArrowHeadLength(pen));
+        direction.Normalize();
+        // 标准箭头：底宽约为长的 0.9 倍，夹角看着才像一支箭而不是一个三角锥。
+        var side = new Vector(-direction.Y, direction.X) * (length * .45);
+        if (style == ArrowStyle.BarBoth)
+        {
+            dc.DrawLine(pen, to - side, to + side);
+            return;
+        }
+        Point left = to - direction * length + side;
+        Point right = to - direction * length - side;
+        if (style is ArrowStyle.Filled or ArrowStyle.FilledBoth or ArrowStyle.Hollow or ArrowStyle.Tapered)
+        {
+            var triangle = new StreamGeometry();
+            using (var context = triangle.Open())
+            {
+                context.BeginFigure(to, true, true);
+                context.LineTo(left, true, false);
+                if (style == ArrowStyle.Tapered)
+                    context.LineTo(to - direction * length * .62, true, false);
+                context.LineTo(right, true, false);
+            }
+            dc.DrawGeometry(style == ArrowStyle.Hollow ? Brushes.White : pen.Brush,
+                style == ArrowStyle.Hollow ? new Pen(pen.Brush, Math.Max(1, pen.Thickness / 3)) : null, triangle);
+            return;
+        }
+        dc.DrawLine(pen, to, left);
+        dc.DrawLine(pen, to, right);
+    }
+
+    private static FormattedText Text(string value, Typeface face, double size, Brush brush) =>
+        new(value, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, brush, 1.0);
+}

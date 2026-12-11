@@ -1,0 +1,106 @@
+name: build
+
+# 每次推送和 PR 都跑：编译 -> 自检 -> 打包 -> 校验源码包与发行包一致。
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+      SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+          # .NET 11 若已 GA，把下面这行删掉即可
+          dotnet-quality: 'preview'
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Restore (locked)
+        run: dotnet restore kakapia.csproj --locked-mode -r win-x64 -p:SelfContained=true
+
+      - name: Build
+        run: dotnet build kakapia.csproj -c Release --no-restore -warnaserror
+
+      - name: Publish portable
+        shell: pwsh
+        run: |
+          $portable = Join-Path $env:GITHUB_WORKSPACE 'out\kakapia'
+          dotnet publish kakapia.csproj -c Release -r win-x64 --self-contained true --no-restore `
+            --disable-build-servers -p:UseSharedCompilation=false `
+            -p:DebugType=none -p:DebugSymbols=false -o $portable
+          if ($LASTEXITCODE -ne 0) { throw "publish failed: $LASTEXITCODE" }
+          ./scripts/Build-Tray.ps1 -Portable $portable
+          # 发行版不带调试符号与开发产物
+          Get-ChildItem -LiteralPath $portable -Recurse -File |
+            Where-Object { $_.Extension -in '.pdb', '.lib' -or $_.Name -eq 'createdump.exe' } |
+            Remove-Item -Force
+          $stray = Get-ChildItem -LiteralPath $portable -Recurse -File |
+            Where-Object { $_.Extension -in '.pdb', '.lib' -or $_.Name -eq 'createdump.exe' }
+          if ($stray) { throw "dev artifacts left in package: $($stray.Name -join ', ')" }
+
+      - name: Self-check (--verify)
+        shell: pwsh
+        run: |
+          $portable = Join-Path $env:GITHUB_WORKSPACE 'out\kakapia'
+          $report = Join-Path $env:GITHUB_WORKSPACE 'out\verify.txt'
+          $process = Start-Process -FilePath (Join-Path $portable 'kakapia.exe') -WorkingDirectory $portable `
+            -WindowStyle Hidden -PassThru -Wait -ArgumentList @('--verify', ('"{0}"' -f $report))
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Encoding UTF8 }
+          if ($process.ExitCode -ne 0) { throw "self-check failed: exit $($process.ExitCode)" }
+
+      - name: Sign (only when a certificate secret is present)
+        if: ${{ env.SIGN_PFX_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          $portable = Join-Path $env:GITHUB_WORKSPACE 'out\kakapia'
+          foreach ($file in 'kakapia.exe', 'kakapia-worker.exe') {
+            ./scripts/Sign.ps1 -Path (Join-Path $portable $file) -PfxBase64 $env:SIGN_PFX_BASE64 -Password $env:SIGN_PFX_PASSWORD
+          }
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          $portable = Join-Path $env:GITHUB_WORKSPACE 'out\kakapia'
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'out\kakapia-win-x64.zip'
+          Compress-Archive -Path (Join-Path $portable '*') -DestinationPath $zip -CompressionLevel Optimal
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "${hash}  kakapia-win-x64.zip" | Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'out\SHA256.txt') -Encoding ascii
+
+      - name: Check the shipped binary has no build-machine paths
+        shell: pwsh
+        run: |
+          $dll = Join-Path $env:GITHUB_WORKSPACE 'out\kakapia\kakapia.dll'
+          $text = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($dll)) +
+                  [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))
+          if ($text -match 'AppData|C:\\Users|kakapia-package-') {
+            throw 'kakapia.dll still carries a build machine path; check DebugType/PathMap.'
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kakapia-win-x64
+          path: |
+            out/kakapia-win-x64.zip
+            out/SHA256.txt
+            out/verify.txt
+          if-no-files-found: error

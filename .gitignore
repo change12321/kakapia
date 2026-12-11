@@ -1,0 +1,19 @@
+bin/
+obj/
+release/
+verify/
+.tmpwork/
+.vs/
+*.user
+*.suo
+*.zip
+*.nupkg
+
+# 调试/打包残留
+*.pdb
+*.lib
+createdump.exe
+
+# 可选：微信 OCR 引擎与模型属腾讯资产，不想把 60 MB 第三方二进制提交进仓库时取消下面一行注释。
+# 需要时把 wco_data 目录放到程序目录即可，程序会自动回退到内置 PaddleOCR。
+wco_data/
