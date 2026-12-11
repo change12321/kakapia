@@ -28,6 +28,8 @@ SOFTWARE.
   归腾讯及其权利人所有，经 [ZGGSONG/WeChatOcr](https://github.com/ZGGSONG/WeChatOcr)
   的封装调用；该封装作者声明「仅供学习，勿商用」。此目录默认不随仓库分发。
 - `Assets/tabler-icons.ttf`：Tabler Icons，MIT。
-- `Models/`、`Dependencies/`、`docs/THIRD-PARTY.md` 中列出的第三方二进制与模型，各自适用原许可。
+- RapidOcrNet、PaddleOCR PP-OCRv5 模型和字典、ZXing.Net：Apache-2.0。
+- ONNX Runtime、SkiaSharp、ScreenRecorderLib、Newtonsoft.Json 和 .NET Desktop Runtime：MIT。
+- Google.Protobuf：BSD-3-Clause。
 
 不含 `wco_data` 时程序照常运行：微信 OCR 自动回退到内置的 PaddleOCR。

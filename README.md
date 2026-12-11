@@ -11,4 +11,4 @@ kakapia 由项目作者提出需求、决定功能和体验，主要使用 AI �
 - [STranslate](https://github.com/STranslate/STranslate) 为翻译工作台、划词和替换翻译提供交互参考。
 - [PixPin](https://pixpin.cn/) 为贴图、录屏注释和操作提示提供交互参考。
 - [WeChatOcr](https://github.com/ZGGSONG/WeChatOcr) 提供微信 OCR 接入方式。微信 OCR 引擎与模型归腾讯及相关权利人所有。
-- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)、[RapidOcrNet](https://github.com/BobLd/RapidOcrNet)、ScreenRecorderLib、ZXing.Net 和 Tabler Icons 分别用于离线 OCR、录屏、二维码识别和界面图标。组件许可见[第三方组件说明](docs/THIRD-PARTY.md)。
+- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)、[RapidOcrNet](https://github.com/BobLd/RapidOcrNet)、ScreenRecorderLib、ZXing.Net 和 Tabler Icons 分别用于离线 OCR、录屏、二维码识别和界面图标。

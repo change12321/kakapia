@@ -55,10 +55,10 @@ try {
     New-Item -ItemType Directory -Path $source, $artifacts, $unpacked | Out-Null
 
     $topLevel = @(
-        '.gitignore', 'app.manifest', 'LICENSE', 'README.md', 'SOURCE-NOTES.md', 'CHANGELOG.md', 'global.json', 'packages.lock.json',
+        '.gitignore', 'app.manifest', 'LICENSE', 'README.md', 'SOURCE-NOTES.md', 'global.json', 'packages.lock.json',
         'kakapia.csproj', 'App.xaml', 'App.xaml.cs', 'AssemblyInfo.cs', 'CaptureTheme.xaml', 'Theme.xaml',
         'Dashboard.xaml', 'Dashboard.xaml.cs',
-        'src', 'docs', 'scripts', 'Assets', 'Dependencies', 'Models', '.github'
+        'src', 'scripts', 'Assets', 'Dependencies', 'Models', '.github'
     )
 
     # Root XAML resources are part of the WPF assembly, including new dictionaries.
@@ -129,10 +129,7 @@ try {
     if ($Lite -and (Test-Path -LiteralPath (Join-Path $portable 'wco_data'))) {
         throw 'The lite build contains WeChat OCR data.'
     }
-    foreach ($doc in @('USER-GUIDE.md', 'THIRD-PARTY.md')) {
-        Copy-Item -LiteralPath (Join-Path $checkedSource "docs/$doc") -Destination $portable
-    }
-    Copy-Item -LiteralPath (Join-Path $checkedSource 'CHANGELOG.md') -Destination $portable
+    Copy-Item -LiteralPath (Join-Path $checkedSource 'LICENSE') -Destination $portable
 
     $exe = Join-Path $portable 'kakapia.exe'
     $worker = Join-Path $portable 'kakapia-worker.exe'

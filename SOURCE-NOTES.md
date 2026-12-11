@@ -40,5 +40,4 @@ powershell -File scripts\Package.ps1 -Verify          # 出便携包并跑 39 �
 | `src/Settings/` | 设置模型、DPAPI 加密、原子写盘 |
 | `src/Diagnostics/` | 自检、链路体检 |
 | `scripts/` | 打包与签名脚本（纯 ASCII，PS 5.1 兼容） |
-| `CHANGELOG.md` | 逐版变更 |
 
