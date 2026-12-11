@@ -1507,6 +1507,11 @@
                                         <StackPanel>
                                             <TextBlock Text="关于 kakapia" FontSize="17" FontWeight="SemiBold"/>
                                             <TextBlock x:Name="AboutVersion" Text="kakapia" FontSize="11.5" Foreground="{DynamicResource Ink3}" Margin="0,6,0,0"/>
+                                            <TextBlock Margin="0,8,0,0" TextWrapping="Wrap">
+                                                <Run Text="项目地址 "/>
+                                                <Hyperlink NavigateUri="https://github.com/change12321/kakapia"
+                                                           Foreground="{DynamicResource Ink3}" RequestNavigate="OpenProjectAddress">github.com/change12321/kakapia</Hyperlink>
+                                            </TextBlock>
                                             <TextBlock Text="截图、贴图、标注、录屏、文字识别与翻译"
                                                        FontSize="12" Foreground="{DynamicResource Ink3}" Margin="0,5,0,0"/>
                                             <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,14"/>

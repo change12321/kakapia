@@ -1541,6 +1541,12 @@ internal partial class Dashboard : Window
         ? $"{bytes / 1048576.0:0.0} MB"
         : $"{Math.Max(1, bytes / 1024)} KB";
 
+    private void OpenProjectAddress(object sender, System.Windows.Navigation.RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        Safely(() => Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }));
+    }
+
     private void Open(FileInfo file) => Safely(() => Process.Start(new ProcessStartInfo(file.FullName) { UseShellExecute = true }));
 
     private void FilterAll_Click(object sender, RoutedEventArgs e) { filter = FileFilter.All; libraryPage = 0; LoadLibrary(); }
