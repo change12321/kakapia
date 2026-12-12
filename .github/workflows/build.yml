@@ -92,7 +92,7 @@ jobs:
           $dll = Join-Path $env:GITHUB_WORKSPACE 'out\kakapia\kakapia.dll'
           $text = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($dll)) +
                   [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))
-          if ($text -match 'AppData|C:\\Users|kakapia-package-') {
+          if ($text -match '[/\\]AppData[/\\]|[A-Z]:[/\\]Users[/\\]|kakapia-package-') {
             throw 'kakapia.dll still carries a build machine path; check DebugType/PathMap.'
           }
 
