@@ -13,13 +13,13 @@ enum Command {
 enum {
     TrayEvent = WM_APP + 40,
     TrayCommand = WM_APP + 41,
-    WorkerCommand = WM_APP + 42,
-    WorkerPoll = 1
+    WorkerCommand = WM_APP + 42
 };
 
 static const wchar_t tray_class[] = L"kakapia.Resident.Tray";
 static wchar_t worker_path[32768];
 static wchar_t bindings_path[MAX_PATH];
+static wchar_t settings_path[MAX_PATH];
 static HWND tray_window;
 static HANDLE worker;
 static DWORD worker_pid;
@@ -48,6 +48,23 @@ static FILE *open_bindings(void)
         fclose(config);
     }
     return NULL;
+}
+
+static BOOL starts_minimized(void)
+{
+    // Older caches lack a startup preference. Let the worker refresh those.
+    WIN32_FILE_ATTRIBUTE_DATA settings, cache;
+    if (!GetFileAttributesExW(settings_path, GetFileExInfoStandard, &settings) ||
+        !GetFileAttributesExW(bindings_path, GetFileExInfoStandard, &cache) ||
+        CompareFileTime(&settings.ftLastWriteTime, &cache.ftLastWriteTime) > 0)
+        return FALSE;
+    FILE *config = open_bindings();
+    if (!config)
+        return FALSE;
+    unsigned show = 1;
+    int fields = fscanf(config, "%*u %*u %*u %*u %*u %*u %*u %*u %u", &show);
+    fclose(config);
+    return fields == 1 && show == 0;
 }
 
 static void register_hotkeys(void)
@@ -101,7 +118,6 @@ static void start_worker(const wchar_t *argument)
     }
     worker = process.hProcess;
     worker_pid = process.dwProcessId;
-    SetTimer(tray_window, WorkerPoll, 50, NULL);
 }
 
 static BOOL send_worker(enum Command command)
@@ -122,7 +138,6 @@ static void check_worker(void)
         CloseHandle(worker);
         worker = NULL;
         worker_pid = 0;
-        KillTimer(tray_window, WorkerPoll);
         if (closing) {
             DestroyWindow(tray_window);
             return;
@@ -201,9 +216,6 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM value, LPA
         else if (parameter == WM_RBUTTONUP || parameter == WM_CONTEXTMENU)
             tray_menu(window);
         return 0;
-    case WM_TIMER:
-        check_worker();
-        return 0;
     case WM_CLOSE:
         run_command(ExitTray);
         return 0;
@@ -227,8 +239,10 @@ static BOOL prepare_paths(void)
     wcscpy(filename + 1, L"kakapia-worker.exe");
 
     wchar_t local[MAX_PATH];
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, SHGFP_TYPE_CURRENT, local)))
-        swprintf(bindings_path, ARRAYSIZE(bindings_path), L"%ls\\CaptureDesk\\tray-hotkeys.txt", local);
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, SHGFP_TYPE_CURRENT, local))) {
+        swprintf(bindings_path, ARRAYSIZE(bindings_path), L"%ls\\kakapia\\tray-hotkeys.txt", local);
+        swprintf(settings_path, ARRAYSIZE(settings_path), L"%ls\\kakapia\\desktop.json", local);
+    }
     return TRUE;
 }
 
@@ -324,22 +338,42 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, wchar_t *parameters,
     if (request == Capture || from_login)
         run_command(request);
     else if (from_tray) {
-        FILE *config = open_bindings();
-        if (config) {
-            fclose(config);
-            register_hotkeys();
-        } else {
-            start_worker(L"--hosted 0");
+        // Never load WPF just to rebuild a missing cache at sign-in.
+        if (GetFileAttributesW(bindings_path) == INVALID_FILE_ATTRIBUTES &&
+            GetFileAttributesW(settings_path) == INVALID_FILE_ATTRIBUTES) {
+            wchar_t local[MAX_PATH];
+            if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, SHGFP_TYPE_CURRENT, local)))
+                swprintf(bindings_path, ARRAYSIZE(bindings_path), L"%ls\\CaptureDesk\\tray-hotkeys.txt", local);
         }
+        register_hotkeys();
+        // The worker will write the current cache after the first interactive command.
+        prepare_paths();
+    } else if (starts_minimized()) {
+        register_hotkeys();
     } else {
         start_worker(L"--hosted start");
     }
 
     MSG message;
-    int status;
-    while ((status = GetMessageW(&message, NULL, 0, 0)) > 0) {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
+    int status = 0;
+    for (;;) {
+        // Wait for either process exit or input. Retry only while the worker
+        // is starting and its message window is not ready for a command.
+        DWORD count_handles = worker ? 1 : 0;
+        DWORD result = MsgWaitForMultipleObjectsEx(count_handles, &worker,
+            pending ? 50 : INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (result == WAIT_FAILED) {
+            status = -1;
+            break;
+        }
+        if (result == WAIT_TIMEOUT || (worker && result == WAIT_OBJECT_0))
+            check_worker();
+        if (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) {
+            if (message.message == WM_QUIT)
+                break;
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
     }
     if (owned_icon)
         DestroyIcon(owned_icon);

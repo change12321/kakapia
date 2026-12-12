@@ -96,7 +96,7 @@ internal sealed partial class CaptureWindow
                     string translatedText = await RemoteServices.TranslateSelectedAsync(translationSettings, recognized);
                     if (fullScreen && !IsVisible) return;
                     string translator = RemoteServices.TranslatorName(translationSettings.Translator);
-                    var translated = AlignLines(translatedText.Split('\n'), rows.Length);
+                    var translated = AlignLines(translatedText, rows);
                     var origins = rows.Select(row => string.Join(" ", row.Select(block => block.Value))).ToArray();
                     string note = $"{rows.Length} 行 · {watch.ElapsedMilliseconds} ms · {engineName} + {translator}";
                     // 译文一律原位覆盖在原图上，不再另开窗口；「并排对照」仍按设置走。
@@ -241,19 +241,44 @@ internal sealed partial class CaptureWindow
     }
 
     /// <summary>翻译服务可能把一行拆成多行或漏掉空行，这里按识别行数对齐，避免整段失败。</summary>
-    private static string[] AlignLines(string[] translated, int count)
+    private static string[] AlignLines(string translation, TextBoxResult[][] rows)
     {
-        var lines = translated.Select(line => line.Trim()).ToList();
-        while (lines.Count > count && lines.Count > 1)
+        var lines = translation.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0 || rows.Length == 0)
+            throw new InvalidOperationException("没有可覆盖的译文或文字坐标。");
+        if (lines.Length == rows.Length) return lines;
+
+        // Some engines return paragraphs instead of OCR lines. Preserve a separate heading
+        // when the first OCR block is separated from the rest by a visible gap.
+        var result = new string[rows.Length];
+        var rects = rows.Select(row => LineRect(row, new Rect(0, 0, int.MaxValue, int.MaxValue))).ToArray();
+        int start = rows.Length > 1 && lines.Length > 1 &&
+            rects[1].Top - rects[0].Bottom > rects[0].Height * .55 ? 1 : 0;
+        if (start == 1) result[0] = lines[0];
+        string text = string.Join(" ", lines.Skip(start));
+        int[] offsets = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+        double total = rects.Skip(start).Sum(rect => Math.Max(1, rect.Width));
+        double used = 0;
+        int cursor = 0;
+        for (int i = start; i < rows.Length; i++)
         {
-            string last = lines[^1];
-            lines.RemoveAt(lines.Count - 1);
-            if (last.Length > 0)
-                lines[lines.Count - 1] = (lines[lines.Count - 1] + " " + last).Trim();
+            used += Math.Max(1, rects[i].Width);
+            int end = i == rows.Length - 1 ? offsets.Length :
+                Math.Clamp((int)Math.Round(offsets.Length * used / total), cursor, offsets.Length);
+            if (end < offsets.Length && end > cursor && char.IsAsciiLetterOrDigit(text[offsets[end]])
+                && char.IsAsciiLetterOrDigit(text[offsets[end - 1]]))
+            {
+                for (int k = end - 1; k > Math.Max(cursor, end - 9); k--)
+                    if (char.IsWhiteSpace(text[offsets[k]])) { end = k + 1; break; }
+            }
+            while (end < offsets.Length && "，。！？；：、,.!?;:）】”".Contains(text[offsets[end]]))
+                end++;
+            int left = cursor == offsets.Length ? text.Length : offsets[cursor];
+            int right = end == offsets.Length ? text.Length : offsets[end];
+            result[i] = text[left..right].Trim();
+            cursor = end;
         }
-        while (lines.Count < count)
-            lines.Add("");
-        return [.. lines];
+        return result;
     }
 
     private static TextBoxResult[] DetectText(BitmapSource image) => PaddleEngine.Read(image)
@@ -330,15 +355,15 @@ internal sealed partial class CaptureWindow
                 if (insideRows && x > line.Left + 1 && x < line.Right - 1)
                     continue;
                 int offset = y * stride + x * 4;
-                int key = (pixels[offset] >> 3) << 10 | (pixels[offset + 1] >> 3) << 5 | pixels[offset + 2] >> 3;
+                int key = pixels[offset] | pixels[offset + 1] << 8 | pixels[offset + 2] << 16;
                 counts[key] = counts.GetValueOrDefault(key) + 1;
             }
         }
         if (counts.Count == 0)
             return Color.FromRgb(0x24, 0x26, 0x2b);
         int dominant = counts.MaxBy(pair => pair.Value).Key;
-        int blue = (dominant >> 10) & 31, green = (dominant >> 5) & 31, red = dominant & 31;
-        return Color.FromRgb((byte)((red << 3) | 4), (byte)((green << 3) | 4), (byte)((blue << 3) | 4));
+        int blue = dominant & 255, green = (dominant >> 8) & 255, red = dominant >> 16;
+        return Color.FromRgb((byte)red, (byte)green, (byte)blue);
     }
 
     private static double Luminance(Color color) => .299 * color.R + .587 * color.G + .114 * color.B;
@@ -355,11 +380,10 @@ internal sealed partial class CaptureWindow
         {
             var bounds = new Rect(0, 0, image.PixelWidth, image.PixelHeight);
             dc.DrawImage(image, bounds);
+            var labels = new List<(Rect Line, string Value, Color Ink)>();
             for (int index = 0; index < rows.Length && index < translated.Length; index++)
             {
                 string text = translated[index].Trim();
-                if (text.Length == 0)
-                    continue;
                 Rect line = LineRect(rows[index], bounds);
                 if (line.IsEmpty || line.Width < 3 || line.Height < 3)
                     continue;
@@ -368,10 +392,14 @@ internal sealed partial class CaptureWindow
                     ? Color.FromRgb(0x15, 0x17, 0x1b)
                     : Color.FromRgb(0xf6, 0xf7, 0xfa);
                 var fill = line;
-                fill.Inflate(1.5, 1);
+                fill.Inflate(1.5, 2.5);
                 fill.Intersect(bounds);
                 dc.DrawRectangle(new SolidColorBrush(background), null, fill);
 
+                if (text.Length > 0) labels.Add((line, text, ink));
+            }
+            foreach (var (line, text, ink) in labels)
+            {
                 double size = Math.Max(6, line.Height * .78);
                 var formatted = Text(text, typeface, size, new SolidColorBrush(ink));
                 if (formatted.Width > line.Width - 2 && formatted.Width > 0)
@@ -506,8 +534,6 @@ internal sealed partial class CaptureWindow
     private sealed class ImagePane
     {
         public Border Root = null!;
-        public ScaleTransform Zoom = new(1, 1);
-        public TextBlock Ratio = null!;
         private readonly List<Rectangle> boxes = [];
         private readonly List<Brush> fills = [];
 
@@ -532,7 +558,7 @@ internal sealed partial class CaptureWindow
     private static ImagePane BuildImagePane(BitmapSource image, TextBoxResult[][] rows,
         double maxWidth, double maxHeight, Action<int>? pick, double strokeOpacity)
     {
-        double scale = Math.Min(1, Math.Min(maxWidth / image.PixelWidth, maxHeight / image.PixelHeight));
+        double scale = Math.Min(1, Math.Min(maxWidth / image.PixelWidth, (maxHeight - 38) / image.PixelHeight));
         double width = Math.Max(1, image.PixelWidth * scale);
         double height = Math.Max(1, image.PixelHeight * scale);
         var inner = new Grid { Width = width, Height = height };
@@ -543,36 +569,42 @@ internal sealed partial class CaptureWindow
         // 缩放用 LayoutTransform，ScrollViewer 才能跟着算出真实可滚动范围。
         var zoom = new ScaleTransform(1, 1);
         inner.LayoutTransform = zoom;
-        var ratio = new TextBlock
-        {
-            Text = $"适配 {scale * 100:0}%  ·  滚轮缩放，按住左键拖动", FontSize = 10, Foreground = FloatMuted,
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 9, 7), IsHitTestVisible = false
-        };
+        var ratio = new TextBlock { FontSize = 12, Foreground = FloatMuted, MinWidth = 48,
+            TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var scroller = new ScrollViewer
         {
-            Content = inner, Width = width, Height = Math.Min(height, maxHeight),
-            VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            Content = inner, Background = Brushes.Transparent,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            PanningMode = PanningMode.Both
         };
-        var pane = new ImagePane { Zoom = zoom, Ratio = ratio };
+        var pane = new ImagePane();
+        void SetZoom(double value, Point? pointer = null)
+        {
+            var anchor = pointer ?? new Point(scroller.ViewportWidth / 2, scroller.ViewportHeight / 2);
+            var local = scroller.TranslatePoint(anchor, inner);
+            double next = Math.Clamp(value, .25, Math.Max(6, 1 / scale));
+            zoom.ScaleX = zoom.ScaleY = next;
+            ratio.Text = $"{next * scale * 100:0.#}%";
+            scroller.UpdateLayout();
+            scroller.ScrollToHorizontalOffset(local.X * next - anchor.X);
+            scroller.ScrollToVerticalOffset(local.Y * next - anchor.Y);
+        }
         scroller.PreviewMouseWheel += (_, e) =>
         {
-            double next = Math.Clamp(zoom.ScaleX * (e.Delta > 0 ? 1.15 : 1 / 1.15), .5, 6);
-            zoom.ScaleX = zoom.ScaleY = next;
-            ratio.Text = $"{next * 100:0}%  ·  滚轮缩放，按住左键拖动，双击回到适配";
+            SetZoom(zoom.ScaleX * Math.Pow(1.15, e.Delta / 120d), e.GetPosition(scroller));
             e.Handled = true;
         };
+        ratio.Text = $"{scale * 100:0.#}%";
         // 放大之后按住左键拖着看：原来只能靠滚动条，图一大就很难挪。
         Point? panFrom = null;
         double panLeft = 0, panTop = 0;
-        scroller.MouseLeftButtonDown += (_, e) =>
+        inner.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2)
             {
-                zoom.ScaleX = zoom.ScaleY = 1;
-                ratio.Text = $"适配 {scale * 100:0}%  ·  滚轮缩放，按住左键拖动";
+                SetZoom(1);
+                e.Handled = true;
                 return;
             }
             panFrom = e.GetPosition(scroller);
@@ -597,9 +629,27 @@ internal sealed partial class CaptureWindow
             scroller.ReleaseMouseCapture();
             scroller.Cursor = Cursors.Arrow;
         };
-        var stack = new Grid { Width = width, Height = maxHeight };
+        scroller.LostMouseCapture += (_, _) => { panFrom = null; scroller.Cursor = Cursors.Arrow; };
+        var stack = new Grid { Width = maxWidth, Height = maxHeight };
+        stack.RowDefinitions.Add(new RowDefinition());
+        stack.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, ToolTip = "滚轮缩放 · 按住左键拖动 · 双击适配" };
+        void AddButton(string label, Action action)
+        {
+            var button = new Button { Content = label, Style = Theme("FloatGhost"), Height = 26,
+                Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(2, 0, 2, 0) };
+            button.Click += (_, _) => action();
+            controls.Children.Add(button);
+        }
+        AddButton("−", () => SetZoom(zoom.ScaleX / 1.2));
+        controls.Children.Add(ratio);
+        AddButton("＋", () => SetZoom(zoom.ScaleX * 1.2));
+        AddButton("原大", () => SetZoom(1 / scale));
+        AddButton("适配", () => SetZoom(1));
+        Grid.SetRow(controls, 1);
         stack.Children.Add(scroller);
-        stack.Children.Add(ratio);
+        stack.Children.Add(controls);
         pane.Root = new Border
         {
             Child = stack, CornerRadius = new CornerRadius(10), BorderBrush = FloatBorder,
@@ -672,6 +722,9 @@ internal sealed partial class CaptureWindow
             Close();
     }
 
+    private static string OcrTranslationInput(TextBox editor) =>
+        editor.SelectionLength > 0 ? editor.SelectedText : editor.Text;
+
     private (FloatCard Card, TextBox Editor) OcrCard(string title, BitmapSource image, TextBoxResult[][] rows,
         string value, string filter, string fileName, string status, string? link = null, string? markdown = null)
     {
@@ -702,6 +755,20 @@ internal sealed partial class CaptureWindow
                 FontSize = 10.5, Foreground = FloatMuted, Margin = new Thickness(0, 8, 0, 0)
             });
 
+        var translate = CardAction("翻译", () =>
+        {
+            string input = OcrTranslationInput(editor);
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                card.Status.Text = "请先输入或选中要翻译的文字";
+                card.Status.Visibility = Visibility.Visible;
+                return;
+            }
+            ((App)System.Windows.Application.Current).ShowTranslationWindow().TranslateSelection(input, null);
+        });
+        translate.ToolTip = "翻译选中的文字，未选择时翻译全文";
+        translate.Focusable = false;
+        card.Actions.Children.Add(translate);
         card.Actions.Children.Add(CardAction("复制", () =>
         {
             Clipboard.SetText(editor.Text);

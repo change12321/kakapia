@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Diagnostics;
 using System.Collections.Generic;
@@ -19,7 +20,6 @@ public partial class App : Application
     private const int HotkeyId = 1;
     private const int TranslationHotkeyId = 10;
     private readonly bool[] translationHotkeys = new bool[Enum.GetValues<TranslationAction>().Length];
-    private TranslationWindow? translationWindow;
     private bool selectionTranslationBusy;
     private const string InstanceName = @"Local\CaptureDesk.Desktop";
     private const string ShowEventName = @"Local\CaptureDesk.ShowDashboard";
@@ -80,12 +80,20 @@ public partial class App : Application
             return;
         }
 
+        // Read and decrypt the settings while the UI thread prepares the native message window.
+        var loadingSettings = Task.Run(() =>
+        {
+            UserData.Migrate(UserData.Parent);
+            return DesktopSettings.Read();
+        });
         showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         showWait = ThreadPool.RegisterWaitForSingleObject(showEvent,
             (_, _) => Dispatcher.BeginInvoke(ShowDashboard), null, Timeout.Infinite, false);
+        string messageWindow = hostedStartup == null ? "kakapiaHotkey" : $"kakapia.Worker.{Environment.ProcessId}";
+        messages = new HwndSource(new HwndSourceParameters(messageWindow) { ParentWindow = new IntPtr(-3) });
         try
         {
-            Settings = DesktopSettings.Read();
+            Settings = loadingSettings.GetAwaiter().GetResult();
         }
         catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException
             or System.IO.IOException or UnauthorizedAccessException)
@@ -103,8 +111,6 @@ public partial class App : Application
             }
         }
         ApplyTheme(e.Args);
-        string messageWindow = hostedStartup == null ? "kakapiaHotkey" : $"kakapia.Worker.{Environment.ProcessId}";
-        messages = new HwndSource(new HwndSourceParameters(messageWindow) { ParentWindow = new IntPtr(-3) });
         messages.AddHook(OnMessage);
         registered = Register(Settings);
         RegisterTranslationHotkeys();
@@ -152,10 +158,11 @@ public partial class App : Application
             dashboard = new Dashboard(this);
             dashboard.Closed += (_, _) => dashboard = null;
         }
+        else
+            dashboard.RefreshStatus();
         dashboard.Show();
         if (dashboard.WindowState == WindowState.Minimized)
             dashboard.WindowState = WindowState.Normal;
-        dashboard.RefreshStatus();
         dashboard.Activate();
     }
 
@@ -185,9 +192,10 @@ public partial class App : Application
                 minimized.WindowState = WindowState.Minimized;
                 await Task.Delay(140);
             }
-            var frame = await Task.Run(() => screen == null ? DesktopFrame.Take()
-                : new DesktopFrame(screen.Bounds, DesktopFrame.Read(screen.Bounds)));
-            var overlay = new CaptureWindow(frame, mode);
+            var bounds = screen?.Bounds ?? Forms.SystemInformation.VirtualScreen;
+            var pixels = Task.Run(() => DesktopFrame.Read(bounds));
+            var targets = mode == CaptureMode.FullTranslation ? null : WindowTargets.Read(bounds);
+            var overlay = new CaptureWindow(new DesktopFrame(bounds, await pixels), mode, targets: targets);
             capture = overlay;
             overlay.Closed += (_, _) =>
             {
@@ -256,6 +264,7 @@ public partial class App : Application
 
     internal async void RunTranslation(TranslationAction action, bool fromDashboard = false)
     {
+        translationNotice?.Close();
         if (action == TranslationAction.Open)
         {
             ShowTranslationWindow();
@@ -274,14 +283,15 @@ public partial class App : Application
                     dashboard.WindowState = WindowState.Minimized;
                 await Task.Delay(160);
             }
-            var target = SelectedText.Foreground();
-            string original = await SelectedText.CopyAsync(target, strictFocus: action == TranslationAction.Replace);
             if (action == TranslationAction.Selection)
             {
-                await ShowTranslationWindow().TranslateTextAsync(original, target);
+                var (text, source) = await SelectedText.ReadSelectionAsync();
+                ShowTranslationWindow().TranslateSelection(text, source);
                 return;
             }
 
+            var target = SelectedText.Foreground();
+            string original = await SelectedText.CopyAsync(target, strictFocus: true);
             string translated = await RemoteServices.TranslateSelectedAsync(TranslationChoices.ForSingleMode(Settings, replace: true), original);
             if (!string.Equals(original, translated, StringComparison.Ordinal))
                 await SelectedText.PasteAsync(target, original, translated);
@@ -324,6 +334,14 @@ public partial class App : Application
                 }
             }
         };
+        notice.SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(notice).Handle;
+            const int extendedStyle = -20;
+            const long transparent = 0x20, noActivate = 0x08000000;
+            long style = GetWindowLongPtr(handle, extendedStyle).ToInt64();
+            SetWindowLongPtr(handle, extendedStyle, (IntPtr)(style | transparent | noActivate));
+        };
         notice.Loaded += (_, _) =>
         {
             var corner = notice.PointFromScreen(new Point(screen.Right - 16, screen.Bottom - 18));
@@ -332,27 +350,52 @@ public partial class App : Application
         };
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         timer.Tick += (_, _) => notice.Close();
-        notice.Closed += (_, _) => { timer.Stop(); translationNotice = null; };
+        notice.Closed += (_, _) =>
+        {
+            timer.Stop();
+            if (translationNotice == notice) translationNotice = null;
+        };
         translationNotice = notice;
         notice.Show();
         timer.Start();
     }
 
-    private TranslationWindow ShowTranslationWindow()
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
+
+    internal TranslationWindow ShowTranslationWindow(bool activate = true)
     {
-        var window = translationWindow;
-        if (window == null)
-        {
-            window = new TranslationWindow(this);
-            window.Closed += (_, _) => translationWindow = null;
-            translationWindow = window;
-            window.Show();
-        }
-        if (!window.IsVisible) window.Show();
-        if (window.WindowState == WindowState.Minimized)
-            window.WindowState = WindowState.Normal;
-        window.Activate();
+        bool aboveCard = activate && Windows.OfType<Window>().Any(w => w.IsActive && w.Topmost && w is not TranslationWindow);
+        var window = new TranslationWindow(this, aboveCard) { ShowActivated = activate };
+        window.Loaded += PositionTranslationWindow;
+        window.Show();
         return window;
+    }
+
+    private void PositionTranslationWindow(object sender, RoutedEventArgs e)
+    {
+        var window = (TranslationWindow)sender;
+        window.Loaded -= PositionTranslationWindow;
+        var open = Windows.OfType<TranslationWindow>()
+            .Where(other => other != window && other.IsVisible && other.WindowState != WindowState.Minimized).ToArray();
+        if (open.Length == 0) return;
+        var screen = Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
+        var corner = window.PointFromScreen(new Point(screen.Left, screen.Top));
+        var end = window.PointFromScreen(new Point(screen.Right, screen.Bottom));
+        double left = window.Left, top = window.Top;
+        for (int step = 0; step <= open.Length; step++)
+        {
+            double offset = (step % 2 == 0 ? -1 : 1) * ((step + 1) / 2) * 30;
+            double x = Math.Clamp(offset, corner.X, Math.Max(corner.X, end.X - window.ActualWidth));
+            double y = Math.Clamp(offset, corner.Y, Math.Max(corner.Y, end.Y - window.ActualHeight));
+            if (open.Any(other => Math.Abs(other.Left - left - x) < 10 && Math.Abs(other.Top - top - y) < 10))
+                continue;
+            window.Left = left + x;
+            window.Top = top + y;
+            break;
+        }
     }
 
     internal void OpenFolder()
@@ -384,7 +427,8 @@ public partial class App : Application
         if (Theme.Mode != mode)
             Theme.Apply(mode);
         dashboard?.SyncTheme(mode);
-        translationWindow?.SyncTheme(mode);
+        foreach (var window in Windows.OfType<TranslationWindow>().ToArray())
+            window.SyncTheme(mode);
     }
 
     internal void UpdateSettings(DesktopSettings proposed, bool notifyDashboard = true)
@@ -418,7 +462,8 @@ public partial class App : Application
             throw;
         }
         Settings = proposed;
-        if (hostedIdleTimer != null && (hotkeyChanged || proposed.TranslationHotkeys != original.TranslationHotkeys))
+        if (hostedIdleTimer != null && (hotkeyChanged || proposed.TranslationHotkeys != original.TranslationHotkeys
+            || !proposed.OpenDashboard || proposed.OpenDashboard != original.OpenDashboard))
             WriteHostedBindings();
         UpdateTrayText();
         if (notifyDashboard)

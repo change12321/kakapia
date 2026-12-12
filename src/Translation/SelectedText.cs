@@ -21,9 +21,40 @@ internal static class SelectedText
         return new Target(window, focus, process);
     }
 
-    internal static async Task<string> CopyAsync(Target target, bool strictFocus = false)
+    internal static async Task<(string Text, Target? Source)> ReadSelectionAsync()
+    {
+        var target = Foreground();
+        await WaitForKeysAsync();
+        // During window transitions Windows may briefly report no foreground HWND.
+        var current = Foreground();
+        for (int i = 0; i < 8 && current.Window == IntPtr.Zero; i++)
+        {
+            await Task.Delay(20);
+            current = Foreground();
+        }
+        if (target.Window == IntPtr.Zero) target = current;
+        if (target.Process == Environment.ProcessId && current.Window == target.Window)
+        {
+            string? selected = System.Windows.Input.Keyboard.FocusedElement switch
+            {
+                System.Windows.Controls.TextBox box => box.SelectedText,
+                System.Windows.Controls.RichTextBox rich => rich.Selection.Text,
+                _ => null
+            };
+            if (!string.IsNullOrWhiteSpace(selected)) return (selected, null);
+            throw new FocusChangedException();
+        }
+        return (await CopyAfterReleaseAsync(target, strictFocus: false), target);
+    }
+
+    internal static async Task<string> CopyAsync(Target target, bool strictFocus)
     {
         await WaitForKeysAsync();
+        return await CopyAfterReleaseAsync(target, strictFocus);
+    }
+
+    private static async Task<string> CopyAfterReleaseAsync(Target target, bool strictFocus)
+    {
         RequireTarget(target, strictFocus);
         var previous = Clipboard.GetDataObject();
         uint baseline = GetClipboardSequenceNumber();

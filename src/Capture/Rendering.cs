@@ -13,6 +13,19 @@ internal sealed partial class CaptureWindow
     {
         private static readonly Brush IdleShade = Shade(154);
         private static readonly Brush SelectionShade = Shade(116);
+        private static readonly Pen SelectionPen = FrozenPen(Blue, 2);
+        private static readonly Pen HandlePen = FrozenPen(Colors.White, 1.2);
+        private static readonly Pen OutlinePen = FrozenPen(Color.FromArgb(150, 92, 128, 255), 2);
+        private static readonly Pen GuidePen = FrozenPen(Color.FromArgb(70, 255, 255, 255), 1);
+        private DrawingGroup? idleHint;
+        private Size hintSize;
+
+        private static Pen FrozenPen(Color color, double width)
+        {
+            var pen = new Pen(new SolidColorBrush(color), width);
+            pen.Freeze();
+            return pen;
+        }
 
         private static Brush Shade(byte opacity)
         {
@@ -45,24 +58,31 @@ internal sealed partial class CaptureWindow
                 ShadeOutside(dc, desktop, highlight, owner.selection.IsEmpty ? IdleShade : SelectionShade);
             if (owner.selection.IsEmpty)
             {
-                var accent = new SolidColorBrush(Color.FromArgb(150, 92, 128, 255));
-                dc.DrawRectangle(null, new Pen(accent, 2), new Rect(1, 1,
+                dc.DrawRectangle(null, OutlinePen, new Rect(1, 1,
                     Math.Max(0, ActualWidth - 2), Math.Max(0, ActualHeight - 2)));
                 if (!highlight.IsEmpty)
-                    dc.DrawRectangle(null, new Pen(new SolidColorBrush(Blue), 2), highlight);
+                    dc.DrawRectangle(null, SelectionPen, highlight);
                 if (owner.pointerMoved && highlight.IsEmpty)
                 {
-                    var guide = new Pen(new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), 1);
-                    dc.DrawLine(guide, new Point(0, owner.pointer.Y), new Point(ActualWidth, owner.pointer.Y));
-                    dc.DrawLine(guide, new Point(owner.pointer.X, 0), new Point(owner.pointer.X, ActualHeight));
+                    dc.DrawLine(GuidePen, new Point(0, owner.pointer.Y), new Point(ActualWidth, owner.pointer.Y));
+                    dc.DrawLine(GuidePen, new Point(owner.pointer.X, 0), new Point(owner.pointer.X, ActualHeight));
                 }
                 if (highlight.IsEmpty)
-                    DrawIdleHint(dc);
+                {
+                    if (idleHint == null || hintSize != RenderSize)
+                    {
+                        idleHint = new DrawingGroup();
+                        using (var drawing = idleHint.Open()) DrawIdleHint(drawing);
+                        idleHint.Freeze();
+                        hintSize = RenderSize;
+                    }
+                    dc.DrawDrawing(idleHint);
+                }
                 return;
             }
             owner.DrawImageAndMarks(dc, export: false);
-            var blue = new SolidColorBrush(Blue);
-            dc.DrawRoundedRectangle(null, new Pen(blue, 2), owner.selection, owner.rounding, owner.rounding);
+            var blue = SelectionPen.Brush;
+            dc.DrawRoundedRectangle(null, SelectionPen, owner.selection, owner.rounding, owner.rounding);
             bool small = owner.selection.Width < 120 || owner.selection.Height < 80;
             foreach (var handle in owner.applyPin == null ? owner.Handles() : [])
             {
@@ -70,7 +90,7 @@ internal sealed partial class CaptureWindow
                 if (small && (Math.Abs(handle.X - (owner.selection.Left + owner.selection.Width / 2)) < .5
                               || Math.Abs(handle.Y - (owner.selection.Top + owner.selection.Height / 2)) < .5))
                     continue;
-                dc.DrawEllipse(blue, new Pen(Brushes.White, 1.2), handle, 4.5, 4.5);
+                dc.DrawEllipse(blue, HandlePen, handle, 4.5, 4.5);
             }
 
             if (owner.selectedMark is { } picked && owner.marks.Contains(picked))
@@ -230,7 +250,9 @@ internal sealed partial class CaptureWindow
             DashStyle = mark.Dash, LineJoin = PenLineJoin.Round,
             DashCap = PenLineCap.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
-        var rect = Bounds(mark.Points);
+        // A freehand stroke can have thousands of points. Only area tools need bounds.
+        var rect = mark.Tool is Tool.Pen or Tool.Line or Tool.Highlight || mark.BrushMask
+            ? Rect.Empty : Bounds(mark.Points);
         var first = mark.Points[0];
         var last = mark.Points[^1];
         switch (mark.Tool)

@@ -34,9 +34,8 @@ internal partial class Dashboard
         SearchLibrary(sender, e);
     }
 
-    internal bool LibraryMatches(FileInfo file, string query)
+    internal bool LibraryMatches(FileInfo file, string[] terms)
     {
-        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (terms.All(term => file.Name.Contains(term, StringComparison.OrdinalIgnoreCase)))
             return true;
         if (file.Extension.ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif"))
@@ -61,7 +60,7 @@ internal partial class Dashboard
                 if (libraryText.Count >= 2048) libraryText.Clear();
                 libraryText[file.FullName] = entry;
             }
-            catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidOperationException or ArgumentException
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileFormatException or NotSupportedException or InvalidOperationException or ArgumentException
                 or System.Runtime.InteropServices.COMException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
             {
                 return false;

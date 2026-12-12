@@ -9,14 +9,54 @@ internal static class WindowsStartup
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Name = "kakapia";
 
-    internal static (bool Enabled, bool Silent) Read()
+    private const string ApprovalKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    private static string Executable => Path.Combine(AppContext.BaseDirectory, "kakapia.exe");
+
+    internal readonly record struct Status(bool Registered, bool Silent, bool NeedsRepair,
+        bool? Blocked, string PathText, string Detail, bool Readable = true);
+
+    internal static Status Read()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return key?.GetValue(Name) is string command && !string.IsNullOrWhiteSpace(command)
-            ? (true, command.EndsWith(" --tray", StringComparison.OrdinalIgnoreCase))
-            : (false, true);
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            string? command = key?.GetValue(Name) as string;
+            using var approvals = Registry.CurrentUser.OpenSubKey(ApprovalKey);
+            return Inspect(command, approvals?.GetValue(Name), Executable);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return new(false, true, false, null, ex.Message, "无法读取 Windows 启动项", false);
+        }
     }
 
+    internal static Status Inspect(string? command, object? approval, string executable)
+    {
+        bool? blocked = approval switch
+        {
+            null => false,
+            byte[] { Length: >= 4 } bytes => BitConverter.ToUInt32(bytes) switch
+            {
+                2 or 6 => false,
+                3 or 7 => true,
+                _ => null
+            },
+            _ => null
+        };
+        if (string.IsNullOrWhiteSpace(command))
+            return new(false, true, false, blocked, "", "未设置开机启动");
+
+        command = command.Trim();
+        bool silent = !command.EndsWith(" --startup", StringComparison.OrdinalIgnoreCase);
+        string arg = silent ? " --tray" : " --startup";
+        bool valid = command.EndsWith(arg, StringComparison.OrdinalIgnoreCase);
+        string path = (valid ? command[..^arg.Length] : command).Trim().Trim('"');
+        bool same = string.Equals(path, executable, StringComparison.OrdinalIgnoreCase);
+        bool repair = !string.Equals(command, Command(executable, silent), StringComparison.OrdinalIgnoreCase);
+        string detail = !same ? (File.Exists(path) ? "自启指向其他目录" : "原自启路径已失效")
+            : repair ? "自启命令需要修复" : "自启路径与当前程序一致";
+        return new(true, silent, repair, blocked, path, detail);
+    }
     internal static string Command(string executable, bool silent) =>
         $"\"{executable}\" {(silent ? "--tray" : "--startup")}";
 

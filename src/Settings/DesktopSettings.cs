@@ -23,8 +23,7 @@ internal sealed record HotkeyBinding(uint Modifiers, int Key)
 
 internal sealed record DesktopSettings
 {
-    private static readonly string SettingsFile = Path.Combine(Environment.GetFolderPath(
-        Environment.SpecialFolder.LocalApplicationData), "CaptureDesk", "desktop.json");
+    internal static readonly string SettingsFile = Path.Combine(UserData.Root, "desktop.json");
 
     internal static string TrayBindingsFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "tray-hotkeys.txt");
 

@@ -53,11 +53,15 @@ public partial class App
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var lines = new string[5];
+            var lines = new string[6];
             lines[0] = "2";
             lines[1] = Format(new HotkeyBinding(Settings.Modifiers, Settings.VirtualKey));
-            for (int i = 2; i < lines.Length; i++)
+            for (int i = 2; i < 5; i++)
                 lines[i] = Format(Settings.TranslationHotkey((TranslationAction)(i - 2)));
+            lines[5] = Settings.OpenDashboard ? "1" : "0";
+            if (File.Exists(path) && File.GetLastWriteTimeUtc(path) >= File.GetLastWriteTimeUtc(DesktopSettings.SettingsFile)
+                && System.Linq.Enumerable.SequenceEqual(File.ReadAllLines(path), lines))
+                return;
             File.WriteAllLines(temporary, lines);
             File.Move(temporary, path, overwrite: true);
         }

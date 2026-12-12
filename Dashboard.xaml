@@ -908,6 +908,9 @@
 
                 <!-- 设置 -->
                 <Grid x:Name="SettingsPage" Margin="26,4,26,22" Visibility="Collapsed">
+                    <Grid.Resources>
+                        <DataTemplate x:Key="SettingsContent">
+                <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -1011,6 +1014,14 @@
                                                               VerticalAlignment="Center" Click="ToggleLoginStartup"/>
                                                     <TextBlock Text="开机后静默启动（不弹出主窗口）" FontSize="12" Foreground="{DynamicResource Ink2}"/>
                                                 </DockPanel>
+                                                <StackPanel Margin="0,10,0,0">
+                                                    <TextBlock x:Name="LoginDetail" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Ink2}"/>
+                                                    <TextBlock x:Name="LoginPath" FontSize="11" Foreground="{DynamicResource Ink4}" TextTrimming="CharacterEllipsis"/>
+                                                    <WrapPanel>
+                                                        <Button x:Name="RepairLogin" Content="一键修复" Click="RepairLoginClick" Style="{StaticResource Ghost}" Height="28" Margin="0,6,6,0" Padding="10,0"/>
+                                                        <Button x:Name="SystemLogin" Content="打开 Windows 启动设置" Click="SystemLoginClick" Style="{StaticResource Ghost}" Height="28" Margin="0,6,0,0" Padding="10,0"/>
+                                                    </WrapPanel>
+                                                </StackPanel>
                                                 <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,13"/>
                                                 <DockPanel>
                                                     <Border DockPanel.Dock="Right" Background="{DynamicResource SuccessTint}" BorderBrush="{DynamicResource SuccessLine}"
@@ -1637,6 +1648,9 @@
                             </Grid>
                         </ScrollViewer>
                     </Grid>
+                </Grid>
+                        </DataTemplate>
+                    </Grid.Resources>
                 </Grid>
             </Grid>
         </Grid>

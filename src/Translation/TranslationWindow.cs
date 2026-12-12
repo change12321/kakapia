@@ -74,9 +74,10 @@ internal sealed class TranslationWindow : Window
     private SelectedText.Target? originalTarget;
     private string? selectedOriginal;
 
-    internal TranslationWindow(App app)
+    internal TranslationWindow(App app, bool topmost = false)
     {
         this.app = app;
+        Topmost = topmost;
         palette = Theme.IsLight ? Light : Dark;
         compare = app.Settings.ParagraphCompare;
         sourceLang = TranslationLanguages.NormalizeSource(app.Settings.SourceLanguage);
@@ -753,13 +754,15 @@ internal sealed class TranslationWindow : Window
     }
     // ---------- 翻译流程 ----------
 
-    internal async Task TranslateTextAsync(string value, SelectedText.Target target)    {
-        if (!submit.IsEnabled)
-            throw new InvalidOperationException("翻译窗口正在处理其他文本，请稍后重试。");
+    internal void TranslateSelection(string value, SelectedText.Target? target)
+    {
+        Cancel();
+        pending = null;
+        submit.IsEnabled = true;
         originalTarget = target;
         selectedOriginal = value;
         input.Text = value;
-        await SubmitAsync();
+        _ = SubmitAsync();
     }
 
     private async Task SubmitAsync()
@@ -797,15 +800,16 @@ internal sealed class TranslationWindow : Window
             try
             {
                 await Task.WhenAll(results.Select(state => TranslateInto(state, job.Token)));
-                status.Text = job.IsCancellationRequested ? "已取消剩余请求" : "翻译完成 · " + DateTime.Now.ToString("HH:mm");
+                if (pending == job)
+                    status.Text = job.IsCancellationRequested ? "已取消剩余请求" : "翻译完成 · " + DateTime.Now.ToString("HH:mm");
             }
-            finally { pending = null; }
+            finally { if (pending == job) pending = null; }
         }
         catch (Exception ex)
         {
             status.Text = ex.Message;
         }
-        finally { submit.IsEnabled = true; }
+        finally { if (pending == null) submit.IsEnabled = true; }
     }
 
     private TranslationChoice[] ChosenServices()
@@ -865,6 +869,7 @@ internal sealed class TranslationWindow : Window
         {
             await Task.Delay(150);
             await SelectedText.PasteAsync(target, selectedOriginal ?? input.Text, translated);
+            Close();
         }
         catch (Exception ex)
         {
@@ -880,7 +885,14 @@ internal sealed class TranslationWindow : Window
         pending = job;
         submit.IsEnabled = false;
         try { await request(job.Token); }
-        finally { pending = null; submit.IsEnabled = true; }
+        finally
+        {
+            if (pending == job)
+            {
+                pending = null;
+                submit.IsEnabled = true;
+            }
+        }
     }
 
     private void Cancel() => pending?.Cancel();

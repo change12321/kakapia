@@ -14,8 +14,7 @@ namespace Kakapia;
 
 internal sealed partial class CaptureWindow
 {
-    private static readonly string LastRegionPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CaptureDesk", "last-region.json");
+    private static readonly string LastRegionPath = Path.Combine(UserData.Root, "last-region.json");
     private static readonly Regex SensitiveText = new(
         @"[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{17}[\dX](?!\d)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(150));

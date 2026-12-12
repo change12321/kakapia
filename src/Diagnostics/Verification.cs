@@ -187,9 +187,20 @@ internal sealed partial class CaptureWindow
         {
             WritePng(image, fixture);
             var dashboard = new Dashboard((App)Application.Current);
-            if (!Task.Run(() => dashboard.LibraryMatches(new FileInfo(fixture), "CAPTURE")).GetAwaiter().GetResult())
+            if (!Task.Run(() => dashboard.LibraryMatches(new FileInfo(fixture), ["search-fixture", "CAPTURE"])).GetAwaiter().GetResult())
                 throw new InvalidOperationException("素材库没有搜到图片中的文字。");
             log.AppendLine("素材库：通过本地 OCR 命中图片内文字");
+            var folder = Directory.CreateTempSubdirectory("kakapia-library-");
+            try
+            {
+                for (int i = 0; i < 401; i++)
+                    File.WriteAllText(Path.Combine(folder.FullName, $"{i}.png"), "invalid");
+                var files = Dashboard.Files(folder.FullName).ToArray();
+                if (files.Length != 401 || dashboard.LibraryMatches(files[0], ["CAPTURE"]))
+                    throw new InvalidOperationException("素材库枚举或损坏图片处理失败。");
+                log.AppendLine("素材库：401 个文件完整列出，损坏图片跳过");
+            }
+            finally { folder.Delete(recursive: true); }
             dashboard.Close();
         }
         finally { File.Delete(fixture); }
@@ -197,6 +208,10 @@ internal sealed partial class CaptureWindow
 
     private static void VerifySubmenu(CaptureWindow window, StringBuilder log)
     {
+        var positions = PlaceMoreMenu(new Size(190, 420), new Size(44, 48), new Point());
+        if (positions[0].Point != new Point(-73, -428) || positions[1].Point != new Point(-73, 56))
+            throw new InvalidOperationException("更多菜单未对准按钮。");
+        log.AppendLine("更多菜单：上方和下方候选位置均对准按钮中心");
         var parent = new MenuItem { Header = "选区设置", Style = Theme("CaptureMenuItem") };
         parent.Items.Add(Item("圆角", () => { }));
         window.canvas.Children.Add(parent);
@@ -307,6 +322,15 @@ internal sealed partial class CaptureWindow
                 && WindowsStartup.Command(@"C:\Test Space\kakapia.exe", false).EndsWith(" --startup", StringComparison.Ordinal);
             if (!startupValid)
                 throw new InvalidOperationException("开机启动命令或路径引用错误。");
+            const string currentExe = @"C:\Test Space\kakapia.exe";
+            var stale = WindowsStartup.Inspect(WindowsStartup.Command(@"Z:\missing\kakapia.exe", true), BitConverter.GetBytes(3), currentExe);
+            var repaired = WindowsStartup.Inspect(WindowsStartup.Command(currentExe, stale.Silent), BitConverter.GetBytes(3), currentExe);
+            var normal = WindowsStartup.Inspect(WindowsStartup.Command(currentExe, false), BitConverter.GetBytes(2), currentExe);
+            if (!stale.NeedsRepair || !stale.Silent || repaired.NeedsRepair || repaired.Blocked != true ||
+                !repaired.Silent || normal.Blocked != false || normal.Silent || normal.NeedsRepair ||
+                WindowsStartup.Inspect(null, null, currentExe).Registered)
+                throw new InvalidOperationException("自启状态判断错误");
+            log.AppendLine("启动项：路径变更、修复后保留静默模式、Windows 禁用状态判断通过");
             log.AppendLine("开机启动：普通与静默命令、带空格路径通过");
             home.Show();
             home.UpdateLayout();
@@ -317,8 +341,8 @@ internal sealed partial class CaptureWindow
                 || DesktopSettings.DefaultTranslationHotkey(TranslationAction.Selection).Label != "Alt+W"
                 || DesktopSettings.DefaultTranslationHotkey(TranslationAction.Replace).Label != "Alt+E")
                 throw new InvalidOperationException("首页翻译入口或快捷键缺失。");
-            if (home.TranslationHotkeyHost.Children.Count != 3)
-                throw new InvalidOperationException("设置页没有三个可自定义翻译热键。");
+            if (home.SettingsPage.Children.Count != 0)
+                throw new InvalidOperationException("首页提前创建了设置页热键控件。");
             RenderDashboard(home, Path.ChangeExtension(report, ".home.png"));
             home.CommandBox.Text = "截";
             home.UpdateLayout();
@@ -326,6 +350,8 @@ internal sealed partial class CaptureWindow
             home.CommandBox.Clear();
             home.Navigate(true);
             home.UpdateLayout();
+            if (home.TranslationHotkeyHost.Children.Count != 3)
+                throw new InvalidOperationException("设置页没有三个可自定义翻译热键。");
             if (!home.SettingsPage.IsVisible || home.HomePage.IsVisible || home.KeyEditor.Content is not string shortcut
                 || !shortcut.Contains("Ctrl+Alt+A"))
                 throw new InvalidOperationException("设置页未显示默认快捷键。");
@@ -336,7 +362,7 @@ internal sealed partial class CaptureWindow
             if (!home.PageRegular.IsVisible || home.PageServices.IsVisible || home.PageApi.IsVisible
                 || home.PageAbout.IsVisible)
                 throw new InvalidOperationException("设置页默认只应显示「常规」子页。");
-            home.SwitchSettingsTab("Services");
+            home.NavServices.IsChecked = true;
             home.UpdateLayout();
             if (!home.PageServices.IsVisible || home.PageRegular.IsVisible || home.NavServices.IsChecked != true)
                 throw new InvalidOperationException("设置页子标题切换没有生效。");
@@ -425,8 +451,17 @@ internal sealed partial class CaptureWindow
             RenderDashboard(home, Path.ChangeExtension(report, ".library.png"));
             ((App)Application.Current).VerifyCaptureWindowState(home, log);
             home.Close();
-            var workspace = new TranslationWindow((App)Application.Current) { ShowActivated = false };
-            workspace.Show();
+            var appForTest = (App)Application.Current;
+            var workspace = appForTest.ShowTranslationWindow(false);
+            workspace.UpdateLayout();
+            var secondWorkspace = appForTest.ShowTranslationWindow(false);
+            secondWorkspace.UpdateLayout();
+            if (ReferenceEquals(workspace, secondWorkspace) || !workspace.IsVisible || !secondWorkspace.IsVisible)
+                throw new InvalidOperationException("翻译窗口无法共存");
+            secondWorkspace.PreviewResults(("第二个窗口", 0.1));
+            secondWorkspace.Close();
+            if (!workspace.IsVisible) throw new InvalidOperationException("关闭影响了其他翻译窗口");
+            log.AppendLine("翻译多窗口：同时显示、独立关闭通过");
             workspace.UpdateLayout();
             RenderDashboard(workspace, Path.ChangeExtension(report, ".translation.png"));
             workspace.PreviewResults(
@@ -692,6 +727,15 @@ internal sealed partial class CaptureWindow
             window.UpdateLayout();
             log.AppendLine($"遮罩布局：{window.ActualWidth:F0} × {window.ActualHeight:F0} DIP");
 
+            // Diagnostic screenshots include margins that may extend beyond a smaller CI desktop.
+            static CroppedBitmap PreviewCrop(BitmapSource source, Int32Rect area)
+            {
+                int width = Math.Min(area.Width, source.PixelWidth - area.X);
+                int height = Math.Min(area.Height, source.PixelHeight - area.Y);
+                if (area.X < 0 || area.Y < 0 || width <= 0 || height <= 0)
+                    throw new InvalidOperationException($"预览区域 {area} 不在画布 {source.PixelWidth} × {source.PixelHeight} 内");
+                return new CroppedBitmap(source, new Int32Rect(area.X, area.Y, width, height));
+            }
             // 按下快捷键、还没框选时的样子（这轮修的「以为没点」）
             window.pointerMoved = true;
             window.pointer = new Point(window.ActualWidth * .55, window.ActualHeight * .62);
@@ -699,7 +743,7 @@ internal sealed partial class CaptureWindow
             window.UpdateLayout();
             var idle = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             idle.Render(window.canvas);
-            WritePng(new CroppedBitmap(idle, new Int32Rect((int)(window.ActualWidth * .26), 0,
+            WritePng(PreviewCrop(idle, new Int32Rect((int)(window.ActualWidth * .26), 0,
                 (int)(window.ActualWidth * .5), (int)(window.ActualHeight * .42))),
                 Path.ChangeExtension(report, ".idle.png"));
             if (window.ActualWidth < 10 || window.ActualHeight < 10)
@@ -836,7 +880,7 @@ internal sealed partial class CaptureWindow
             int right = Math.Min(preview.PixelWidth, (int)window.selection.Right + 80);
             int bottom = Math.Min(preview.PixelHeight, (int)Canvas.GetTop(window.toolbar) + (int)window.toolbar.DesiredSize.Height + 20);
             if (right > cropX && bottom > cropY)
-                WritePng(new CroppedBitmap(preview, new Int32Rect(cropX, cropY, right - cropX, bottom - cropY)), Path.ChangeExtension(report, ".toolbar.png"));
+                WritePng(PreviewCrop(preview, new Int32Rect(cropX, cropY, right - cropX, bottom - cropY)), Path.ChangeExtension(report, ".toolbar.png"));
             // 属性栏全部符号化，逐个工具截一张，确认没有空白图标。
             foreach (var (previewTool, suffix) in new[] { (Tool.Text, ".toolbar.text.png"), (Tool.Mosaic, ".toolbar.mosaic.png"), (Tool.Rectangle, ".toolbar.rect.png") })
             {
@@ -850,7 +894,7 @@ internal sealed partial class CaptureWindow
                 int top = Math.Max(0, (int)Canvas.GetTop(window.toolbar) - 10);
                 int width = Math.Min(shot.PixelWidth - left, (int)window.toolbar.DesiredSize.Width + 20);
                 int height = Math.Min(shot.PixelHeight - top, (int)window.toolbar.DesiredSize.Height + 20);
-                WritePng(new CroppedBitmap(shot, new Int32Rect(left, top, width, height)),
+                WritePng(PreviewCrop(shot, new Int32Rect(left, top, width, height)),
                     Path.ChangeExtension(report, suffix));
             }
             window.SelectTool(Tool.Arrow);
@@ -869,7 +913,7 @@ internal sealed partial class CaptureWindow
                 window.UpdateLayout();
                 var picked = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
                 picked.Render(window.canvas);
-                WritePng(new CroppedBitmap(picked, new Int32Rect(Math.Max(0, (int)window.selection.Left - 40),
+                WritePng(PreviewCrop(picked, new Int32Rect(Math.Max(0, (int)window.selection.Left - 40),
                     Math.Max(0, (int)window.selection.Top - 60), (int)window.selection.Width + 80,
                     (int)window.selection.Height + 100)), Path.ChangeExtension(report, ".selected.png"));
                 window.marks.Clear();
@@ -883,7 +927,7 @@ internal sealed partial class CaptureWindow
                 window.UpdateLayout();
                 var editing = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
                 editing.Render(window.canvas);
-                WritePng(new CroppedBitmap(editing, new Int32Rect(Math.Max(0, (int)window.selection.Left - 40),
+                WritePng(PreviewCrop(editing, new Int32Rect(Math.Max(0, (int)window.selection.Left - 40),
                     Math.Max(0, (int)window.selection.Top - 40), (int)window.selection.Width + 80,
                     (int)window.selection.Height + 80)), Path.ChangeExtension(report, ".inline.png"));
                 window.CancelInlineText();
@@ -893,7 +937,7 @@ internal sealed partial class CaptureWindow
                 window.UpdateLayout();
                 var busyCard = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
                 busyCard.Render(window.canvas);
-                WritePng(new CroppedBitmap(busyCard, new Int32Rect(Math.Max(0, (int)window.selection.Left - 20),
+                WritePng(PreviewCrop(busyCard, new Int32Rect(Math.Max(0, (int)window.selection.Left - 20),
                     Math.Max(0, (int)window.selection.Top - 30), (int)window.selection.Width + 40,
                     (int)window.selection.Height + 60)), Path.ChangeExtension(report, ".busy.png"));
                 window.busy = null;
@@ -1006,9 +1050,37 @@ internal sealed partial class CaptureWindow
                 };
                 var demoOrigins = new[] { "Walkway layout plan", "SECTION A–A", "比例 1:100" };
                 var demoTranslated = new[] { "走道布局图", "A–A 剖面", "比例 1:100" };
-                var (ocrCard, _) = window.OcrCard("文字识别", window.frame.Image, demoRows,
+                const string merged = "合并的译文需要分配到所有原文行，不能遗漏内容。";
+                var reflow = AlignLines(merged, demoRows);
+                if (string.Concat(reflow) != merged || reflow.Any(string.IsNullOrEmpty))
+                    throw new InvalidOperationException("合并译文未正确分行。");
+                log.AppendLine("覆盖翻译：合并段落重新分行，内容完整");
+                var imagePreview = BuildImagePane(window.frame.Image, demoRows, 400, 360, null, 0);
+                var previewGrid = (Grid)imagePreview.Root.Child;
+                var previewBar = (StackPanel)previewGrid.Children[1];
+                var percentage = (TextBlock)previewBar.Children[1];
+                string fit = percentage.Text;
+                imagePreview.Root.Measure(new Size(402, 362));
+                imagePreview.Root.Arrange(new Rect(0, 0, 402, 362));
+                foreach (string action in new[] { "＋", "−", "原大", "适配" })
+                {
+                    var control = previewBar.Children.OfType<Button>().Single(b => Equals(b.Content, action));
+                    control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if ((action == "原大" && percentage.Text != "100%") || (action == "适配" && percentage.Text != fit)
+                        || (action == "＋" && percentage.Text == fit))
+                        throw new InvalidOperationException($"图片预览缩放失败：{action}");
+                }
+                log.AppendLine("图片预览：放大、缩小、原大与适配按钮通过");
+                var (ocrCard, ocrEditor) = window.OcrCard("文字识别", window.frame.Image, demoRows,
                     string.Join(Environment.NewLine, demoOrigins), "文本|*.txt", "识别结果.txt",
                     "3 行 · 32 字 · 412 ms · 本地 PaddleOCR");
+                ocrEditor.Select(0, 2);
+                if (OcrTranslationInput(ocrEditor) != ocrEditor.Text[..2])
+                    throw new InvalidOperationException("OCR 翻译选区错误");
+                ocrEditor.Select(0, 0);
+                if (OcrTranslationInput(ocrEditor) != ocrEditor.Text)
+                    throw new InvalidOperationException("OCR 翻译全文错误");
+                log.AppendLine("识别结果翻译：选中文字与全文取值通过");
                 RenderCard(ocrCard, Path.ChangeExtension(report, ".card.ocr.png"));
                 var panels = window.PanelsCard(window.frame.Image, demoRows, demoOrigins, demoTranslated,
                     "3 行 · 612 ms · 本地 PaddleOCR + 自定义接口");

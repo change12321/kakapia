@@ -57,25 +57,33 @@ internal static class ToolbarLayout
         new("cancel", "取消", 0xe62e, false, 3)
     ];
 
-    private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CaptureDesk", "toolbar.json");
+    private static readonly string FilePath = Path.Combine(UserData.Root, "toolbar.json");
 
-    private static readonly string[] ExtraSlots = ["delay", "lastRegion", "editMaterial", "spotlight", "cutStrip", "redact", "pinOptions", "trimVideo"];
-    private static readonly string[] AvailableSlots = ["multiCapture", "circleCapture", "polygonCapture", "polylineCapture", "freeCapture", "markProject"];
+    private static readonly string[] MainSlots =
+        ["rect", "pen", "arrow", "text", "undo", "delete", "pin", "recognize", "translate", "copy", "save", "more", "cancel"];
+    private static readonly string[] MoreSlots =
+        ["freeCapture", "record", "scroll", "lastRegion", "qr", "table", "mosaic"];
+    private static readonly string[] AvailableSlots =
+        ["multiCapture", "circleCapture", "polygonCapture", "polylineCapture", "editMaterial", "markProject",
+         "cutStrip", "redact", "spotlight", "delay", "trimVideo", "colorPicker", "redo", "eraser", "number", "pinOptions"];
     private static State state = Read();
 
     private static State ApplyNewDefaults(State settings)
     {
-        foreach (string id in ExtraSlots)
+        if (settings.Order.Count == 0 && settings.Hidden.Count == 0 && settings.Overflow.Count == 0)
         {
-            if (settings.Order.Contains(id) || settings.Hidden.Contains(id) || settings.Overflow.Contains(id))
-                continue;
-            settings.Overflow.Add(id);
+            settings.Order = [.. MainSlots, .. MoreSlots, .. AvailableSlots];
+            settings.Overflow = [.. MoreSlots];
+            settings.Hidden = [.. AvailableSlots];
         }
-        foreach (string id in AvailableSlots)
+        else if (settings.Order.Count != 0)
         {
-            if (!settings.Order.Contains(id) && !settings.Hidden.Contains(id) && !settings.Overflow.Contains(id))
-                settings.Hidden.Add(id);
+            foreach (string id in MoreSlots.Concat(AvailableSlots))
+            {
+                if (settings.Order.Contains(id) || settings.Hidden.Contains(id) || settings.Overflow.Contains(id))
+                    continue;
+                (MoreSlots.Contains(id) ? settings.Overflow : settings.Hidden).Add(id);
+            }
         }
         return settings;
     }

@@ -636,8 +636,7 @@ internal sealed partial class CaptureWindow
     {
         try
         {
-            string folder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CaptureDesk");
+            string folder = UserData.Root;
             Directory.CreateDirectory(folder);
             File.AppendAllText(Path.Combine(folder, "actions.log"),
                 $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {message}{Environment.NewLine}");

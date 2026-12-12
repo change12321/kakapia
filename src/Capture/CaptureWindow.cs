@@ -88,12 +88,13 @@ internal sealed partial class CaptureWindow : Window
     private const double PinToolbarSpace = 146;
     private readonly Action<BitmapSource>? applyPin;
 
-    internal CaptureWindow(DesktopFrame frame, CaptureMode mode = CaptureMode.Standard, Action<BitmapSource>? applyPin = null)
+    internal CaptureWindow(DesktopFrame frame, CaptureMode mode = CaptureMode.Standard,
+        Action<BitmapSource>? applyPin = null, WindowTargets? targets = null)
     {
         this.frame = frame;
         this.applyPin = applyPin;
         if (applyPin == null && mode != CaptureMode.FullTranslation)
-            windowTargets = WindowTargets.Read(frame.Bounds);
+            windowTargets = targets ?? WindowTargets.Read(frame.Bounds);
         initialMode = mode;
         Title = applyPin == null ? "截图工具 · 截图" : "kakapia · 编辑贴图";
         surface = new Surface(this);

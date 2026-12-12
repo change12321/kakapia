@@ -43,9 +43,9 @@ foreach ($file in $files) {
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$temp = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
+$temp = (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
 $scratchName = 'kakapia-package-' + [Guid]::NewGuid().ToString('N')
-$scratch = Join-Path $temp $scratchName
+$scratch = Join-Path ([IO.Path]::GetTempPath()) $scratchName
 New-Item -ItemType Directory -Path $scratch | Out-Null
 
 try {
@@ -173,7 +173,8 @@ try {
 }
 finally {
     $resolved = (Resolve-Path -LiteralPath $scratch).Path
-    if ((Split-Path -Parent $resolved) -eq $temp -and (Split-Path -Leaf $resolved) -eq $scratchName) {
+    if ((Split-Path -Parent $resolved).TrimEnd([IO.Path]::DirectorySeparatorChar) -eq $temp -and
+        (Split-Path -Leaf $resolved) -eq $scratchName) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }

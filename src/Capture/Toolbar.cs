@@ -1089,7 +1089,11 @@ internal sealed partial class CaptureWindow
     private Button MoreButton(IReadOnlyDictionary<string, Func<FrameworkElement>> slots, bool recording = false, bool annotationOnly = false)
     {
         var button = IconButton(Icons, 0xe65c, "更多", "更多导出与批量操作", null);
-        var menu = new ContextMenu { PlacementTarget = toolbar, Placement = PlacementMode.Top, VerticalOffset = -6, Style = Theme("CaptureMenu") };
+        var menu = new ContextMenu
+        {
+            PlacementTarget = button, Placement = PlacementMode.Custom, Style = Theme("CaptureMenu"),
+            CustomPopupPlacementCallback = PlaceMoreMenu
+        };
         foreach (var slot in ToolbarLayout.Order.Where(slot => ToolbarLayout.IsInMore(slot.Id) && slots.ContainsKey(slot.Id)))
         {
             var element = slots[slot.Id]();
@@ -1124,6 +1128,15 @@ internal sealed partial class CaptureWindow
         menu.Items.Add(Item("全部清除标注", () => Run(ClearMarks)));
         button.Click += (_, _) => menu.IsOpen = true;
         return button;
+    }
+
+    private static CustomPopupPlacement[] PlaceMoreMenu(Size popup, Size target, Point offset)
+    {
+        double x = (target.Width - popup.Width) / 2;
+        return [
+            new CustomPopupPlacement(new Point(x, -popup.Height - 8), PopupPrimaryAxis.Horizontal),
+            new CustomPopupPlacement(new Point(x, target.Height + 8), PopupPrimaryAxis.Horizontal)
+        ];
     }
 
     private Button MenuText(string label, string name, params (string Label, Action Action)[] items) =>

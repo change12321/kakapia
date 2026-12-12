@@ -58,18 +58,12 @@ internal partial class Dashboard : Window
         libraryScope = app.Settings.KeepClipboard ? LibraryScope.Temp : LibraryScope.Saved;
         InitializeComponent();
         SyncTheme(Theme.Mode);
-        TargetLanguagePicker.ItemsSource = TranslationLanguages.Names;
         BuildTranslationActions();
-        BindToolbarDrop(ToolbarOrderHost, ToolbarLayout.Area.Main);
-        BindToolbarDrop(ToolbarMoreHost, ToolbarLayout.Area.More);
-        BindToolbarDrop(ToolbarAddHost, ToolbarLayout.Area.Available);
         // 版本号从程序集读，别再手写在 XAML 里忘了改。
         string version = typeof(Dashboard).Assembly.GetName().Version is { } number
             ? $"{number.Major}.{number.Minor}.{Math.Max(number.Build, 0)}"
             : "1.0.0";
         VersionBadge.Text = "v" + version;
-        AboutVersion.Text = "kakapia v" + version;
-        SwitchSettingsTab("Regular");
         ShowPage(Page.Home, false);
         Activated += (_, _) =>
         {
@@ -119,7 +113,17 @@ internal partial class Dashboard : Window
             System.Windows.Automation.AutomationProperties.SetName(button, label);
             button.Click += (_, _) => app.RunTranslation(action, fromDashboard: true);
             TranslationActionHost.Children.Add(button);
+        }
+    }
 
+    private void InitializeSettings()
+    {
+        TargetLanguagePicker.ItemsSource = TranslationLanguages.Names;
+        BindToolbarDrop(ToolbarOrderHost, ToolbarLayout.Area.Main);
+        BindToolbarDrop(ToolbarMoreHost, ToolbarLayout.Area.More);
+        BindToolbarDrop(ToolbarAddHost, ToolbarLayout.Area.Available);
+        foreach (var (action, label, _, _) in TranslationActions)
+        {
             var edit = new Button
             {
                 Width = 125, Height = 27, Margin = new Thickness(6, 0, 4, 0), Padding = new Thickness(5, 0, 5, 0),
@@ -194,8 +198,9 @@ internal partial class Dashboard : Window
             bool active = app.TranslationHotkeyReady(action);
             translationTileKeys[action].Text = binding.Enabled ? binding.Label : "";
             translationTileKeys[action].ToolTip = binding.Enabled && !active ? "快捷键未注册" : null;
-            hotkeyEditors[action].Content = editingTranslationHotkey == action ? "按下新快捷键…" : binding.Label;
-            hotkeyEditors[action].ToolTip = binding.Enabled && !active ? "未注册，点击修改或重试" : "点击修改";
+            if (!hotkeyEditors.TryGetValue(action, out var editor)) continue;
+            editor.Content = editingTranslationHotkey == action ? "按下新快捷键…" : binding.Label;
+            editor.ToolTip = binding.Enabled && !active ? "未注册，点击修改或重试" : "点击修改";
         }
     }
 
@@ -234,19 +239,27 @@ internal partial class Dashboard : Window
     private void RefreshStatusCore()
     {
         var settings = app.Settings;
+        TitleHotkey.Text = settings.VirtualKey == 0 ? "未设置热键" : settings.Shortcut;
+        HotkeyDot.Fill = settings.VirtualKey == 0 ? Muted : app.HotkeyReady ? Ready : Warn;
+        if (page == Page.Library)
+        {
+            LoadLibrary();
+            return;
+        }
+        if (page == Page.Settings && hotkeyEditors.Count == 0)
+            InitializeSettings();
+        RefreshTranslationHotkeys();
         HeroShortcut.Text = app.HotkeyReady ? $"按 {settings.Shortcut} 或点击下方按钮" :
             settings.VirtualKey == 0 ? "从这里或托盘菜单启动" : $"全局快捷键   {settings.Shortcut}";
+        if (page != Page.Settings) return;
         ShortcutStatus.Text = settings.VirtualKey == 0 ? "截图全局快捷键已清空，只能从主窗口或托盘菜单启动。" :
             app.HotkeyReady ? "在其他应用中也可以直接调用截图。" : "快捷键注册失败，可能已被其他应用占用。";
         KeyEditor.Content = awaitingKey ? "按下组合键 · Esc 取消" : settings.Shortcut + "  ·  更改";
-        TitleHotkey.Text = settings.VirtualKey == 0 ? "未设置热键" : settings.Shortcut;
-        HotkeyDot.Fill = settings.VirtualKey == 0 ? Muted : app.HotkeyReady ? Ready : Warn;
         FolderPath.Text = settings.SaveDirectory;
         SavePathText.Text = Shorten(settings.SaveDirectory);
         StartupDashboard.IsChecked = settings.OpenDashboard;
         if (page == Page.Settings && PageRegular.IsVisible)
             RefreshRegularStatus();
-        RefreshTranslationHotkeys();
         NavRegular.Tag = settings.VirtualKey == 0 ? "未设置" : settings.Shortcut;
         StyleChip(LayoutOverlay, settings.Layout == TranslateLayout.Overlay);
         StyleChip(LayoutPanels, settings.Layout == TranslateLayout.Panels);
@@ -283,8 +296,6 @@ internal partial class Dashboard : Window
                 ? "本机模型填 127.0.0.1 开头的地址即可，不需要 Key；留空就一直用上面的内置方案。"
                 : "改完自动保存，点「测试翻译」验证一次。";
         settingsReady = true;
-        if (page == Page.Library)
-            LoadLibrary();
         if (page == Page.Settings && PageToolbar.IsVisible)
             RenderToolbarOrder();
     }
@@ -292,9 +303,22 @@ internal partial class Dashboard : Window
     private void RefreshRegularStatus()
     {
         var login = WindowsStartup.Read();
-        LoginStartup.IsChecked = login.Enabled;
+        LoginStartup.IsEnabled = login.Readable;
+        LoginStartup.IsChecked = login.Registered;
         SilentLogin.IsChecked = login.Silent;
-        SilentLogin.IsEnabled = login.Enabled;
+        SilentLogin.IsEnabled = login.Registered && !login.NeedsRepair;
+        LoginDetail.Text = login.Detail + (login.Registered ? login.Blocked switch
+        {
+            true => "。Windows 已禁用，请在系统启动设置中启用 kakapia。",
+            null => "。请在系统设置中确认启动状态。",
+            false => ""
+        } : "");
+        LoginPath.Text = login.PathText;
+        LoginPath.ToolTip = login.PathText;
+        LoginPath.Visibility = login.Registered ? Visibility.Visible : Visibility.Collapsed;
+        RepairLogin.Visibility = login.NeedsRepair ? Visibility.Visible : Visibility.Collapsed;
+        RepairLogin.ToolTip = "改为当前目录，并保留原启动方式：" + AppContext.BaseDirectory;
+        SystemLogin.Visibility = login.Registered && login.Blocked != false ? Visibility.Visible : Visibility.Collapsed;
         ClipCountBadge.Text = ClipboardHistory.Count() + " 张";
     }
 
@@ -861,27 +885,7 @@ internal partial class Dashboard : Window
 
     internal void Navigate(bool showSettings) => ShowPage(showSettings ? Page.Settings : Page.Home, false);
 
-    internal void ShowLibrary()
-    {
-        ShowPage(Page.Library, false);
-        // LoadLibrary 是 async void，缩略图要等一圈；先把「空」这个结论同步摆出来，别让用户看见一片黑。
-        if (!SaveFolderHasFiles() && LibraryGrid.Children.Count == 0)
-            LibraryEmpty.Visibility = Visibility.Visible;
-    }
-
-    private bool SaveFolderHasFiles()
-    {
-        try
-        {
-            var folder = new DirectoryInfo(app.Settings.SaveDirectory);
-            return folder.Exists && folder.EnumerateFiles().Any(file =>
-                file.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".mp4" or ".kakapia");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
+    internal void ShowLibrary() => ShowPage(Page.Library, false);
 
     private void GoHome(object sender, RoutedEventArgs e) => ShowPage(Page.Home, true);
     private void GoLibrary(object sender, RoutedEventArgs e) => ShowPage(Page.Library, true);
@@ -896,6 +900,7 @@ internal partial class Dashboard : Window
 
     private void ShowPage(Page target, bool animate)
     {
+        if (target == Page.Settings && settingsRoot == null) SwitchSettingsTab("Regular");
         if (page == Page.Library && target != Page.Library) ReleaseLibrary();
         page = target;
         HomePage.Visibility = target == Page.Home ? Visibility.Visible : Visibility.Collapsed;
@@ -921,10 +926,93 @@ internal partial class Dashboard : Window
     // ---------- 设置子页 ----------
 
     private bool switchingTabs;
+    private Grid? settingsRoot;
+
+    // The template has its own namescope and is created only on the first settings visit.
+    private T SettingsElement<T>([System.Runtime.CompilerServices.CallerMemberName] string name = "")
+        where T : FrameworkElement => (T)settingsRoot!.FindName(name);
+
+    internal RadioButton NavRegular => SettingsElement<RadioButton>();
+    internal RadioButton NavServices => SettingsElement<RadioButton>();
+    internal RadioButton NavTranslationServices => SettingsElement<RadioButton>();
+    internal RadioButton NavApi => SettingsElement<RadioButton>();
+    internal RadioButton NavToolbar => SettingsElement<RadioButton>();
+    internal RadioButton NavAbout => SettingsElement<RadioButton>();
+    internal ScrollViewer SettingsScroll => SettingsElement<ScrollViewer>();
+    internal Grid PageRegular => SettingsElement<Grid>();
+    internal Button KeyEditor => SettingsElement<Button>();
+    internal TextBlock ShortcutStatus => SettingsElement<TextBlock>();
+    internal StackPanel TranslationHotkeyHost => SettingsElement<StackPanel>();
+    internal CheckBox StartupDashboard => SettingsElement<CheckBox>();
+    internal CheckBox LoginStartup => SettingsElement<CheckBox>();
+    private TextBlock LoginDetail => SettingsElement<TextBlock>();
+    private TextBlock LoginPath => SettingsElement<TextBlock>();
+    private Button RepairLogin => SettingsElement<Button>();
+    private Button SystemLogin => SettingsElement<Button>();
+    internal CheckBox SilentLogin => SettingsElement<CheckBox>();
+    internal RadioButton ThemeDark => SettingsElement<RadioButton>();
+    internal RadioButton ThemeLight => SettingsElement<RadioButton>();
+    internal TextBlock FolderPath => SettingsElement<TextBlock>();
+    internal Button FormatPng => SettingsElement<Button>();
+    internal Button FormatJpg => SettingsElement<Button>();
+    internal Button FormatBmp => SettingsElement<Button>();
+    internal TextBlock QualityValue => SettingsElement<TextBlock>();
+    internal TextBlock QualityLabel => SettingsElement<TextBlock>();
+    internal Slider QualitySlider => SettingsElement<Slider>();
+    internal TextBlock SavePathText => SettingsElement<TextBlock>();
+    internal TextBox ProxyBox => SettingsElement<TextBox>();
+    internal TextBlock ClipCountBadge => SettingsElement<TextBlock>();
+    internal CheckBox KeepClipboardToggle => SettingsElement<CheckBox>();
+    internal TextBox ClipKeepBox => SettingsElement<TextBox>();
+    internal TextBlock ClipKeepValue => SettingsElement<TextBlock>();
+    internal Slider ClipKeepSlider => SettingsElement<Slider>();
+    internal Grid PageServices => SettingsElement<Grid>();
+    internal Border ServiceBadge => SettingsElement<Border>();
+    internal TextBlock ServiceBadgeText => SettingsElement<TextBlock>();
+    internal TextBlock OcrCurrent => SettingsElement<TextBlock>();
+    internal WrapPanel OcrProviderGrid => SettingsElement<WrapPanel>();
+    internal TextBlock TransCurrent => SettingsElement<TextBlock>();
+    internal ComboBox TargetLanguagePicker => SettingsElement<ComboBox>();
+    internal TextBlock LangHint => SettingsElement<TextBlock>();
+    internal WrapPanel TranslateProviderGrid => SettingsElement<WrapPanel>();
+    internal Border ProviderConfig => SettingsElement<Border>();
+    internal TextBlock ProviderConfigTitle => SettingsElement<TextBlock>();
+    internal TextBlock ProviderConfigHint => SettingsElement<TextBlock>();
+    internal StackPanel ProviderFields => SettingsElement<StackPanel>();
+    internal Button LayoutOverlay => SettingsElement<Button>();
+    internal Button LayoutPanels => SettingsElement<Button>();
+    internal TextBlock LayoutNote => SettingsElement<TextBlock>();
+    internal TextBlock ServiceStatus => SettingsElement<TextBlock>();
+    internal Grid PageApi => SettingsElement<Grid>();
+    internal Button ApiTabText => SettingsElement<Button>();
+    internal Button ApiTabVision => SettingsElement<Button>();
+    internal StackPanel ApiTextPanel => SettingsElement<StackPanel>();
+    internal WrapPanel ProfileHost => SettingsElement<WrapPanel>();
+    internal TextBox ApiBaseBox => SettingsElement<TextBox>();
+    internal PasswordBox ApiKeyBox => SettingsElement<PasswordBox>();
+    internal TextBox ChatModelBox => SettingsElement<TextBox>();
+    internal StackPanel ApiVisionPanel => SettingsElement<StackPanel>();
+    internal WrapPanel VisionProfileHost => SettingsElement<WrapPanel>();
+    internal TextBox VisionBaseBox => SettingsElement<TextBox>();
+    internal PasswordBox VisionKeyBox => SettingsElement<PasswordBox>();
+    internal TextBox VisionModelBox => SettingsElement<TextBox>();
+    internal StackPanel ModelPickerPanel => SettingsElement<StackPanel>();
+    internal TextBlock ModelPickerHint => SettingsElement<TextBlock>();
+    internal WrapPanel ModelPicker => SettingsElement<WrapPanel>();
+    internal TextBlock ApiStatus => SettingsElement<TextBlock>();
+    internal Grid PageTranslationServices => SettingsElement<Grid>();
+    internal StackPanel TranslationServicesHost => SettingsElement<StackPanel>();
+    internal StackPanel PageAbout => SettingsElement<StackPanel>();
+    internal TextBlock AboutVersion => SettingsElement<TextBlock>();
+    internal Grid PageToolbar => SettingsElement<Grid>();
+    internal WrapPanel ToolbarOrderHost => SettingsElement<WrapPanel>();
+    internal WrapPanel ToolbarMoreHost => SettingsElement<WrapPanel>();
+    internal WrapPanel ToolbarAddHost => SettingsElement<WrapPanel>();
+    internal TextBlock ToolbarOrderHint => SettingsElement<TextBlock>();
 
     private void SettingsTabChecked(object sender, RoutedEventArgs e)
     {
-        if (switchingTabs || sender is not RadioButton radio || PageAbout is null)
+        if (switchingTabs || sender is not RadioButton radio || settingsRoot is null)
             return;
         SwitchSettingsTab(radio.Name switch
         {
@@ -945,6 +1033,14 @@ internal partial class Dashboard : Window
         switchingTabs = true;
         try
         {
+            if (settingsRoot == null)
+            {
+                var template = (DataTemplate)SettingsPage.Resources["SettingsContent"];
+                settingsRoot = (Grid)template.LoadContent();
+                SettingsPage.Children.Add(settingsRoot);
+                AboutVersion.Text = "kakapia " + VersionBadge.Text;
+                SyncTheme(Theme.Mode);
+            }
             NavRegular.IsChecked = tab == "Regular";
             NavServices.IsChecked = tab == "Services";
             NavTranslationServices.IsChecked = tab == "TranslationServices";
@@ -990,8 +1086,11 @@ internal partial class Dashboard : Window
         syncingTheme = true;
         try
         {
-            ThemeDark.IsChecked = !light;
-            ThemeLight.IsChecked = light;
+            if (settingsRoot != null)
+            {
+                ThemeDark.IsChecked = !light;
+                ThemeLight.IsChecked = light;
+            }
         }
         finally
         {
@@ -1298,7 +1397,7 @@ internal partial class Dashboard : Window
 
     // ---------- 素材 / 统计 ----------
 
-    private static IEnumerable<FileInfo> Files(string path)
+    internal static IEnumerable<FileInfo> Files(string path)
     {
         try
         {
@@ -1307,8 +1406,6 @@ internal partial class Dashboard : Window
                 return [];
             return folder.EnumerateFiles()
                 .Where(file => file.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".mp4" or ".kakapia")
-                .OrderByDescending(file => file.LastWriteTime)
-                .Take(400)
                 .ToArray();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1346,11 +1443,14 @@ internal partial class Dashboard : Window
         var order = librarySort;
         string query = libraryQuery;
         if (query.Length != 0) LibraryCount.Text = "正在搜索文件名和本地图片文字…";
+        else if (libraryViewKey == null) LibraryCount.Text = "正在加载素材…";
         bool descending = libraryDescending;
         string directory = app.Settings.SaveDirectory;
         await Dispatcher.Yield(DispatcherPriority.Background);
         var files = await Task.Run(() =>
         {
+            bool Superseded() => version != System.Threading.Volatile.Read(ref libraryLoadVersion);
+            if (Superseded()) return Array.Empty<FileInfo>();
             var source = temp ? ClipboardHistory.Files() : Files(directory);
             var filtered = source.Where(file => temp || (category switch
             {
@@ -1360,7 +1460,10 @@ internal partial class Dashboard : Window
                 _ => true
             }));
             if (query.Length != 0)
-                filtered = filtered.Where(file => version == System.Threading.Volatile.Read(ref libraryLoadVersion) && LibraryMatches(file, query));
+            {
+                var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                filtered = filtered.TakeWhile(_ => !Superseded()).Where(file => LibraryMatches(file, terms));
+            }
             var ordered = order switch
             {
                 LibrarySort.Name => filtered.OrderBy(file => file.Name, StringComparer.OrdinalIgnoreCase),
@@ -1369,7 +1472,9 @@ internal partial class Dashboard : Window
                 _ => filtered.OrderBy(file => file.LastWriteTime)
             };
             var stable = ordered.ThenBy(file => file.FullName, StringComparer.OrdinalIgnoreCase);
-            return (descending ? stable.Reverse() : stable).ToArray();
+            var sorted = stable.ToArray();
+            if (descending) Array.Reverse(sorted);
+            return sorted;
         });
         if (version != libraryLoadVersion || page != Page.Library) return;
 
@@ -1420,7 +1525,7 @@ internal partial class Dashboard : Window
         if (files.Length == 0)
         {
             LibraryEmptyTitle.Text = query.Length != 0 ? "没有匹配的素材" : temp ? "还没有临时复制的图片" : "这里还没有素材";
-            LibraryEmptyHint.Text = temp
+            LibraryEmptyHint.Text = query.Length != 0 ? "试试其他关键词，或清除搜索查看全部素材" : temp
                 ? keepsHistory ? "截图后按 Enter 或点击「复制」，会在这里保留一份"
                     : "可在「设置 → 常规 → 临时复制」开启磁盘历史"
                 : "保存目录中的截图、动图和录像会出现在这里";
@@ -1518,14 +1623,16 @@ internal partial class Dashboard : Window
             var frame = decoder.Frames[0];
             if (frame.PixelWidth >= frame.PixelHeight) bitmap.DecodePixelWidth = Math.Min(220, frame.PixelWidth);
             else bitmap.DecodePixelHeight = Math.Min(220, frame.PixelHeight);
-            bitmap.UriSource = new Uri(file.FullName);
+            input.Position = 0;
+            bitmap.StreamSource = input;
             bitmap.EndInit();
             bitmap.Freeze();
             var brush = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top };
             brush.Freeze();
             return brush;
         }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or FileFormatException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or FileFormatException or UnauthorizedAccessException
+            or System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
             return null;
         }
@@ -1680,6 +1787,16 @@ internal partial class Dashboard : Window
         RefreshStatus();
     }
 
+    private void RepairLoginClick(object sender, RoutedEventArgs e)
+    {
+        var login = WindowsStartup.Read();
+        if (login.NeedsRepair)
+            Safely(() => WindowsStartup.Configure(true, login.Silent));
+        RefreshRegularStatus();
+    }
+
+    private void SystemLoginClick(object sender, RoutedEventArgs e) =>
+        Safely(() => Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true }));
     private void ToggleLoginStartup(object sender, RoutedEventArgs e)
     {
         Safely(() => WindowsStartup.Configure(LoginStartup.IsChecked == true, SilentLogin.IsChecked == true));
