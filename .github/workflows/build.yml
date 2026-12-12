@@ -66,7 +66,13 @@ jobs:
           $process = Start-Process -FilePath (Join-Path $portable 'kakapia.exe') -WorkingDirectory $portable `
             -WindowStyle Hidden -PassThru -Wait -ArgumentList @('--verify', ('"{0}"' -f $report))
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Encoding UTF8 }
-          if ($process.ExitCode -ne 0) { throw "self-check failed: exit $($process.ExitCode)" }
+          if ($process.ExitCode -ne 0) {
+            Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'out/verify.*') |
+              Sort-Object LastWriteTime | Select-Object -Last 6 Name,Length | Format-Table
+            Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1026} -MaxEvents 10 -ErrorAction SilentlyContinue |
+              Where-Object { $_.Message -match 'kakapia' } | ForEach-Object { $_.Message }
+            throw "self-check failed: exit $($process.ExitCode)"
+          }
 
       - name: Sign (only when a certificate secret is present)
         if: ${{ env.SIGN_PFX_BASE64 != '' }}
