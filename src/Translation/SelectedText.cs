@@ -49,7 +49,43 @@ internal static class SelectedText
             if (!string.IsNullOrWhiteSpace(selected)) return (selected, null);
             throw new FocusChangedException();
         }
+        RequireTarget(target, false);
+        // Read the actual selection before trying a synthetic copy. Bound slow providers.
+        if (System.Threading.Interlocked.CompareExchange(ref reading, 1, 0) == 0)
+        {
+            var read = Task.Run(() =>
+            {
+                try { return ReadAccessibleSelection(target); }
+                catch (Exception) { return null; }
+                finally { System.Threading.Interlocked.Exchange(ref reading, 0); }
+            });
+            if (await Task.WhenAny(read, Task.Delay(280)) == read && await read is string text
+                && !string.IsNullOrWhiteSpace(text))
+            {
+                RequireTarget(target, false);
+                return (text, target);
+            }
+        }
         return (await CopyAfterReleaseAsync(target, strictFocus: false), target);
+    }
+
+    private static int reading;
+
+    private static string? ReadAccessibleSelection(Target target)
+    {
+        var element = System.Windows.Automation.AutomationElement.FocusedElement;
+        if (element == null || element.Current.IsPassword || element.Current.ProcessId != target.Process ||
+            !element.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var pattern))
+            return null;
+
+        var walker = System.Windows.Automation.TreeWalker.RawViewWalker;
+        for (var node = element; node != null; node = walker.GetParent(node))
+        {
+            if (new IntPtr(node.Current.NativeWindowHandle) != target.Window) continue;
+            var selection = ((System.Windows.Automation.TextPattern)pattern).GetSelection();
+            return selection.Length == 1 ? selection[0].GetText(-1) : null;
+        }
+        return null;
     }
 
     internal static async Task<string> CopyAsync(Target target, bool strictFocus)
@@ -61,7 +97,13 @@ internal static class SelectedText
     private static async Task<string> CopyAfterReleaseAsync(Target target, bool strictFocus)
     {
         RequireTarget(target, strictFocus);
-        var previous = Clipboard.GetDataObject();
+        IDataObject? previous = null;
+        for (int attempt = 0; ; attempt++)
+        {
+            try { previous = Clipboard.GetDataObject(); break; }
+            catch (COMException) when (attempt < 3) { await Task.Delay(25); }
+        }
+        RequireTarget(target, strictFocus);
         uint baseline = GetClipboardSequenceNumber();
         SendChord('C');
         for (int i = 0; i < 25; i++)

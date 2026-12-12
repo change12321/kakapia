@@ -264,10 +264,11 @@ public partial class App : Application
 
     internal async void RunTranslation(TranslationAction action, bool fromDashboard = false)
     {
+        var display = TranslationDisplay();
         translationNotice?.Close();
         if (action == TranslationAction.Open)
         {
-            ShowTranslationWindow();
+            ShowTranslationWindow(display: display);
             return;
         }
 
@@ -282,11 +283,12 @@ public partial class App : Application
                 if (dashboard != null)
                     dashboard.WindowState = WindowState.Minimized;
                 await Task.Delay(160);
+                display = TranslationDisplay();
             }
             if (action == TranslationAction.Selection)
             {
                 var (text, source) = await SelectedText.ReadSelectionAsync();
-                ShowTranslationWindow().TranslateSelection(text, source);
+                ShowTranslationWindow(selection: text, target: source, display: display);
                 return;
             }
 
@@ -301,11 +303,14 @@ public partial class App : Application
             if (action == TranslationAction.Replace)
                 ShowTranslationNotice("已取消替换，原窗口或输入焦点已改变。");
             else
-                ShowTranslationWindow().PromptForSelection();
+                ShowTranslationWindow(display: display).PromptForSelection();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "kakapia · " + title);
+            if (action == TranslationAction.Selection)
+                ShowTranslationWindow(display: display).PromptForSelection(ex.Message);
+            else
+                MessageBox.Show(ex.Message, "kakapia · " + title);
         }
         finally { selectionTranslationBusy = false; }
     }
@@ -365,38 +370,56 @@ public partial class App : Application
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
     private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
 
-    internal TranslationWindow ShowTranslationWindow(bool activate = true)
+    private static Forms.Screen TranslationDisplay()
     {
         var source = SelectedText.Foreground().Window;
-        var window = new TranslationWindow(this) { ShowActivated = activate };
-        window.Loaded += (_, _) => PositionTranslationWindow(window, source);
+        return source == IntPtr.Zero ? Forms.Screen.FromPoint(Forms.Cursor.Position) : Forms.Screen.FromHandle(source);
+    }
+
+    internal TranslationWindow ShowTranslationWindow(bool activate = true, string? selection = null,
+        SelectedText.Target? target = null, Forms.Screen? display = null)
+    {
+        var area = (display ?? TranslationDisplay()).WorkingArea;
+        var window = new TranslationWindow(this) { ShowActivated = activate, WindowStartupLocation = WindowStartupLocation.Manual };
+        double scale = CaptureWindow.MonitorDpi(area) / 96.0;
+        var open = Windows.OfType<TranslationWindow>()
+            .Where(other => other != window && other.IsVisible && other.WindowState != WindowState.Minimized)
+            .Select(other => other.PointToScreen(new Point())).ToArray();
+        var bounds = TranslationBounds(area, scale, window.Width, window.Height, open);
+        window.MinWidth = Math.Min(window.MinWidth, bounds.Width / scale);
+        window.MinHeight = Math.Min(window.MinHeight, bounds.Height / scale);
+        window.Width = bounds.Width / scale;
+        window.Height = bounds.Height / scale;
+        // Position the hidden HWND in physical desktop pixels, including negative monitor origins.
+        var handle = new WindowInteropHelper(window).EnsureHandle();
+        const uint noActivateOrZOrder = 0x0010 | 0x0004;
+        if (!SetWindowPos(handle, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height, noActivateOrZOrder))
+            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (selection != null) window.TranslateSelection(selection, target);
         window.Show();
-        if (activate) window.BringForward();
+        if (activate && !window.IsActive) window.Activate();
         return window;
     }
 
-    private void PositionTranslationWindow(TranslationWindow window, IntPtr source)
+    internal static System.Drawing.Rectangle TranslationBounds(System.Drawing.Rectangle area, double scale,
+        double width, double height, Point[] open)
     {
-        var open = Windows.OfType<TranslationWindow>()
-            .Where(other => other != window && other.IsVisible && other.WindowState != WindowState.Minimized).ToArray();
-        var screen = (source != IntPtr.Zero ? Forms.Screen.FromHandle(source) : Forms.Screen.FromPoint(Forms.Cursor.Position)).WorkingArea;
-        var corner = window.PointFromScreen(new Point(screen.Left, screen.Top));
-        var end = window.PointFromScreen(new Point(screen.Right, screen.Bottom));
-        double centerX = (corner.X + end.X - window.ActualWidth) / 2;
-        double centerY = (corner.Y + end.Y - window.ActualHeight) / 2;
-        double left = window.Left, top = window.Top;
+        int w = Math.Min(area.Width, (int)Math.Round(width * scale));
+        int h = Math.Min(area.Height, (int)Math.Round(height * scale));
+        int cx = area.Left + (area.Width - w) / 2, cy = area.Top + (area.Height - h) / 2;
         for (int step = 0; step <= open.Length; step++)
         {
-            double offset = (step % 2 == 0 ? -1 : 1) * ((step + 1) / 2) * 30;
-            double x = Math.Clamp(centerX + offset, corner.X, Math.Max(corner.X, end.X - window.ActualWidth));
-            double y = Math.Clamp(centerY + offset, corner.Y, Math.Max(corner.Y, end.Y - window.ActualHeight));
-            if (open.Any(other => Math.Abs(other.Left - left - x) < 10 && Math.Abs(other.Top - top - y) < 10))
-                continue;
-            window.Left = left + x;
-            window.Top = top + y;
-            break;
+            int delta = (step % 2 == 0 ? -1 : 1) * ((step + 1) / 2) * (int)Math.Round(30 * scale);
+            int x = Math.Clamp(cx + delta, area.Left, area.Right - w);
+            int y = Math.Clamp(cy + delta, area.Top, area.Bottom - h);
+            if (!open.Any(p => Math.Abs(p.X - x) < 10 && Math.Abs(p.Y - y) < 10))
+                return new(x, y, w, h);
         }
+        return new(cx, cy, w, h);
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
     internal void OpenFolder()
     {

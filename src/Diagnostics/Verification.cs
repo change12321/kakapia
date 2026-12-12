@@ -456,6 +456,16 @@ internal sealed partial class CaptureWindow
             ((App)Application.Current).VerifyCaptureWindowState(home, log);
             home.Close();
             var appForTest = (App)Application.Current;
+            foreach (var area in new[] { new System.Drawing.Rectangle(-1920, -150, 1920, 1040),
+                new System.Drawing.Rectangle(1920, 220, 1280, 680), new System.Drawing.Rectangle(0, -1080, 1920, 1040) })
+            foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+            {
+                var initialBounds = App.TranslationBounds(area, scale, 570, 554, []);
+                var next = App.TranslationBounds(area, scale, 570, 554, [new(initialBounds.X, initialBounds.Y)]);
+                if (!area.Contains(initialBounds) || !area.Contains(next) || initialBounds == next)
+                    throw new InvalidOperationException("翻译窗口跨屏定位异常");
+            }
+            log.AppendLine("翻译窗口定位：左、右、上方副屏与四档缩放模拟通过");
             var workspace = appForTest.ShowTranslationWindow(false);
             workspace.UpdateLayout();
             var secondWorkspace = appForTest.ShowTranslationWindow(false);
@@ -692,7 +702,15 @@ internal sealed partial class CaptureWindow
             var qrImage = BitmapSource.Create(qr.Width, qr.Height, 96, 96, PixelFormats.Bgra32, null, qr.Pixels, qr.Width * 4);
             if (DecodeCode(qrImage) != "kakapia fixture")
                 throw new InvalidOperationException("二维码内容校验失败。");
-            log.AppendLine("二维码内容校验通过");
+            for (int i = 0; i < qr.Pixels.Length; i += 4)
+                for (int c = 0; c < 3; c++) qr.Pixels[i + c] ^= 255;
+            var inverted = BitmapSource.Create(qr.Width, qr.Height, 96, 96, PixelFormats.Bgra32, null, qr.Pixels, qr.Width * 4);
+            if (DecodeCode(inverted) != "kakapia fixture" ||
+                WebAddress(" www.example.com/a ")?.AbsoluteUri != "https://www.example.com/a" ||
+                WebAddress("file:///C:/test") != null || WebAddress("javascript:alert(1)") != null ||
+                WebAddress("https://a@b.com") != null)
+                throw new InvalidOperationException("二维码反色或链接检查失败");
+            log.AppendLine("二维码内容、反色与链接校验通过");
             var gifPath = Path.ChangeExtension(report, ".gif");
             try
             {

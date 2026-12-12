@@ -159,7 +159,7 @@ internal sealed partial class CaptureWindow
     [DllImport("user32.dll", EntryPoint = "GetWindowRect")]
     private static extern bool ReadCardRect(IntPtr window, out CardRect bounds);
 
-    private static uint MonitorDpi(Drawing.Rectangle working)
+    internal static uint MonitorDpi(Drawing.Rectangle working)
     {
         try
         {

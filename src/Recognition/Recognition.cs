@@ -23,6 +23,28 @@ namespace Kakapia;
 internal sealed partial class CaptureWindow
 {
     private bool recognizing;
+    private System.Windows.Forms.Screen? recognitionDisplay;
+
+    private void ShowRecognitionCard(FloatCard card)
+    {
+        if (recognitionDisplay is { } display)
+        {
+            var area = display.WorkingArea;
+            double scale = MonitorDpi(area) / 96.0;
+            card.Root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var size = card.Root.DesiredSize;
+            var bounds = App.TranslationBounds(area, scale, size.Width, size.Height, []);
+            if (size.Width * scale > area.Width || size.Height * scale > area.Height)
+            {
+                card.Window.Content = null;
+                card.Window.Content = new Viewbox { Child = card.Root, StretchDirection = StretchDirection.DownOnly,
+                    MaxWidth = area.Width / scale, MaxHeight = area.Height / scale };
+            }
+            var handle = new System.Windows.Interop.WindowInteropHelper(card.Window).EnsureHandle();
+            SetWindowPos(handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0010 | 0x0004);
+        }
+        card.Window.Show();
+    }
     private sealed record TextBoxResult(string Value, double X, double Y, double Width, double Height);
 
     private Rect overlayArea;
@@ -44,6 +66,9 @@ internal sealed partial class CaptureWindow
     {
         if (recognizing)
             return;
+        recognitionDisplay = IsLoaded && !selection.IsEmpty && PresentationSource.FromVisual(surface) != null
+            ? System.Windows.Forms.Screen.FromRectangle(ScreenSelection())
+            : System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
         recognizing = true;
         var sourceSelection = selection;
         var sourceFrame = frame;
@@ -62,7 +87,7 @@ internal sealed partial class CaptureWindow
                 if (string.IsNullOrWhiteSpace(code))
                     throw new InvalidOperationException("这张图里没有扫到二维码或条形码。");
                 ShowText("二维码识别", image, [], code, "文本|*.txt", "二维码.txt",
-                    $"{CodeKind(code)} · {watch.ElapsedMilliseconds} ms · 网址可直接打开", link: code);
+                    $"{CodeKind(code)} · {watch.ElapsedMilliseconds} ms", link: code);
                 return;
             }
 
@@ -184,13 +209,18 @@ internal sealed partial class CaptureWindow
         }
     }
 
-    private static bool IsWebLink(string value) =>
-        value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-        value.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+    private static Uri? WebAddress(string value)
+    {
+        string text = value.Trim();
+        if (text.Length > 4096 || text.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || c == '\\')) return null;
+        if (text.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) text = "https://" + text;
+        return Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
+            && uri.Host.Length > 0 && uri.UserInfo.Length == 0 ? uri : null;
+    }
 
     private static string CodeKind(string value)
     {
-        if (IsWebLink(value))
+        if (WebAddress(value) != null)
             return "网址";
         if (value.StartsWith("WIFI:", StringComparison.OrdinalIgnoreCase))
             return "Wi-Fi 配置";
@@ -356,6 +386,7 @@ internal sealed partial class CaptureWindow
         bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
         var reader = new BarcodeReaderGeneric { AutoRotate = true };
         reader.Options.TryHarder = true;
+        reader.Options.TryInverted = true;
         return reader.Decode(new RGBLuminanceSource(pixels, bgra.PixelWidth, bgra.PixelHeight,
             RGBLuminanceSource.BitmapFormat.BGRA32))?.Text
             ?? throw new InvalidOperationException("未找到可读的二维码或条形码。");
@@ -498,7 +529,7 @@ internal sealed partial class CaptureWindow
         if (!IsLoaded)
             return;
         var card = PanelsCard(image, rows, origins, translated, status);
-        card.Window.Show();
+        ShowRecognitionCard(card);
         Close();
         ResultWindows.ScheduleCleanup();
     }
@@ -809,7 +840,7 @@ internal sealed partial class CaptureWindow
         string filter, string fileName, string status, string? link = null, string? markdown = null)
     {
         var (card, editor) = OcrCard(title, image, rows, value, filter, fileName, status, link, markdown);
-        card.Window.Show();
+        ShowRecognitionCard(card);
         editor.Focus();
         editor.SelectAll();
         if (IsLoaded) Close();
@@ -859,7 +890,7 @@ internal sealed partial class CaptureWindow
                 card.Status.Visibility = Visibility.Visible;
                 return;
             }
-            ((App)System.Windows.Application.Current).ShowTranslationWindow().TranslateSelection(input, null);
+            ((App)System.Windows.Application.Current).ShowTranslationWindow(selection: input);
         }, primary: true);
         translate.ToolTip = "翻译选中的文字，未选择时翻译全文";
         translate.Focusable = false;
@@ -876,12 +907,13 @@ internal sealed partial class CaptureWindow
                 card.Status.Text = "已复制为 Markdown 表格，可直接粘进文档";
                 card.Status.Visibility = Visibility.Visible;
             }));
-        if (link is { Length: > 0 } && IsWebLink(link))
-            card.Actions.Children.Add(ResultAction("打开链接", () =>
+        if (link != null && WebAddress(link) is { } address)
+        {
+            void OpenAddress()
             {
                 try
                 {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link)
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address.AbsoluteUri)
                     {
                         UseShellExecute = true
                     });
@@ -891,7 +923,19 @@ internal sealed partial class CaptureWindow
                     card.Status.Text = "打不开链接：" + ex.Message;
                     card.Status.Visibility = Visibility.Visible;
                 }
-            }));
+            }
+            var anchor = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(address.AbsoluteUri))
+            {
+                ToolTip = address.AbsoluteUri, Foreground = editor.Foreground
+            };
+            anchor.Click += (_, _) => OpenAddress();
+            var line = new TextBlock { Width = 852, Margin = new Thickness(0, 10, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis, Foreground = FloatMuted };
+            line.Inlines.Add("打开原链接  ↗  ");
+            line.Inlines.Add(anchor);
+            card.Body.Children.Add(line);
+            card.Actions.Children.Add(ResultAction("打开链接", OpenAddress));
+        }
         card.Actions.Children.Add(ResultAction("保存", () =>
         {
             var path = ExportDialog(filter, fileName);

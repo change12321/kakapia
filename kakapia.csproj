@@ -8,7 +8,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
-    <Version>1.0.7</Version>
+    <Version>1.0.8</Version>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <AssemblyName>kakapia</AssemblyName>
     <RootNamespace>Kakapia</RootNamespace>

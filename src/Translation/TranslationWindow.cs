@@ -126,6 +126,16 @@ internal sealed class TranslationWindow : Window
 
         BuildUi();
         RenderResults();
+        System.Windows.Shell.WindowChrome.SetWindowChrome(this, new System.Windows.Shell.WindowChrome
+        {
+            CaptionHeight = 0, GlassFrameThickness = new Thickness(0),
+            ResizeBorderThickness = new Thickness(5), UseAeroCaptionButtons = false
+        });
+        SourceInitialized += (_, _) =>
+        {
+            if (System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle) is { } hwnd)
+                hwnd.CompositionTarget.BackgroundColor = palette.Window;
+        };
         Loaded += (_, _) => { if (ShowActivated) input.Focus(); };
         Closed += (_, _) =>
         {
@@ -268,7 +278,8 @@ internal sealed class TranslationWindow : Window
         var rows = new Grid();
         rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         rows.RowDefinitions.Add(new RowDefinition());
-        rows.Children.Add(TopBar());
+        var titleBar = TopBar();
+        rows.Children.Add(titleBar);
         var body = new Border
         {
             Padding = new Thickness(12, 0, 12, 10),
@@ -279,7 +290,7 @@ internal sealed class TranslationWindow : Window
         shell.Child = rows;
         Content = shell;
 
-        shell.MouseLeftButtonDown += (_, e) =>
+        titleBar.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ButtonState == MouseButtonState.Pressed && e.OriginalSource is not TextBox)
             {
@@ -290,7 +301,7 @@ internal sealed class TranslationWindow : Window
 
     private FrameworkElement TopBar()
     {
-        var bar = new Grid { Height = 42, Margin = new Thickness(15, 2, 10, 0) };
+        var bar = new Grid { Background = Brushes.Transparent, Height = 42, Margin = new Thickness(15, 2, 10, 0) };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition());
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -426,12 +437,6 @@ internal sealed class TranslationWindow : Window
         };
         System.Windows.Automation.AutomationProperties.SetName(box, "对照文本");
         return box;
-    }
-
-    internal void BringForward()
-    {
-        Activate();
-        input.Focus();
     }
 
     private FrameworkElement TranslateBody()
@@ -606,6 +611,7 @@ internal sealed class TranslationWindow : Window
     {
         if (resultHost == null) return;
         resultHost.Children.Clear();
+        cards.Clear();
         if (results.Count == 0)
         {
             var hint = new StackPanel
@@ -629,25 +635,8 @@ internal sealed class TranslationWindow : Window
             resultHost.Children.Add(hint);
             return;
         }
-        if (compare)
-        {
-            // 对照模式：只显示已经有译文的，避免半屏空白卡片。
-            var ready = results.Where(state => state.Text.Length > 0).ToList();
-            if (ready.Count == 0)
-            {
-                resultHost.Children.Add(new TextBlock
-                {
-                    Text = "译好后会在这里按段落对照显示", FontSize = 12, Foreground = Muted,
-                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 40, 0, 0)
-                });
-                return;
-            }
-            foreach (var state in ready)
-                resultHost.Children.Add(CompareBlock(state));
-            return;
-        }
         foreach (var state in results)
-            resultHost.Children.Add(ResultCard(state));
+            resultHost.Children.Add(compare && state.Text.Length > 0 ? CompareBlock(state) : ResultCard(state));
     }
 
     private FrameworkElement ResultCard(ResultState state)
@@ -800,9 +789,9 @@ internal sealed class TranslationWindow : Window
     }
     // ---------- 翻译流程 ----------
 
-    internal void PromptForSelection()
+    internal void PromptForSelection(string? reason = null)
     {
-        status.Text = "未读取到选区，请粘贴要翻译的文字或重新选择。";
+        status.Text = reason ?? "未读取到选区，请粘贴要翻译的文字或重新选择。";
         input.Focus();
     }
 
@@ -853,6 +842,7 @@ internal sealed class TranslationWindow : Window
             try
             {
                 await Task.WhenAll(results.Select(state => TranslateInto(state, job.Token)));
+                if (pending == job && compare) RenderResults();
                 if (pending == job)
                     status.Text = job.IsCancellationRequested ? "已取消剩余请求" : "翻译完成 · " + DateTime.Now.ToString("HH:mm");
             }
