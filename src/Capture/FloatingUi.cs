@@ -29,7 +29,7 @@ internal sealed partial class CaptureWindow
     private static Brush FloatMuted => Kakapia.Theme.Named("FloatMuted");
     private static Brush FloatAccent => Kakapia.Theme.Named("FloatAccent");
 
-    private static FloatCard CreateCard(string title, string status = "")
+    private static FloatCard CreateCard(string title, string status = "", bool result = false)
     {
         var card = new FloatCard();
         var heading = new TextBlock
@@ -89,10 +89,20 @@ internal sealed partial class CaptureWindow
         };
         card.Window = new Window
         {
-            WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
-            ShowInTaskbar = false, Topmost = true, ResizeMode = ResizeMode.NoResize,
+            WindowStyle = WindowStyle.None, AllowsTransparency = !result, Background = result ? FloatSurface : Brushes.Transparent,
+            Title = title, ShowInTaskbar = result, Topmost = !result, ResizeMode = ResizeMode.NoResize,
             SizeToContent = SizeToContent.WidthAndHeight, Content = card.Root
         };
+        if (result)
+        {
+            ResultWindows.Configure(card.Window);
+            card.Window.Closed += (_, _) =>
+            {
+                card.Window.Content = null;
+                card.Body.Children.Clear();
+                card.Actions.Children.Clear();
+            };
+        }
         card.Header.MouseLeftButtonDown += (_, e) =>
         {
             if (Inside(e.OriginalSource as DependencyObject, close))
@@ -110,7 +120,7 @@ internal sealed partial class CaptureWindow
                 e.Handled = true;
             }
         };
-        card.Window.Loaded += (_, _) => card.Window.Activate();
+        card.Window.Loaded += (_, _) => { if (card.Window.ShowActivated) card.Window.Activate(); };
         return card;
     }
 
@@ -125,7 +135,17 @@ internal sealed partial class CaptureWindow
         return false;
     }
 
-    private Button CardAction(string text, Action? action = null, bool primary = false)
+    private Button CardAction(string text, Action? action = null, bool primary = false) =>
+        ActionButton(text, action == null ? null : () => Run(action), primary);
+
+    private static Button ResultAction(string text, Action action, bool primary = false) =>
+        ActionButton(text, () =>
+        {
+            try { action(); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "kakapia"); }
+        }, primary);
+
+    private static Button ActionButton(string text, Action? action, bool primary)
     {
         var button = new Button
         {
@@ -133,7 +153,7 @@ internal sealed partial class CaptureWindow
             Margin = new Thickness(7, 0, 0, 0), Style = Theme(primary ? "FloatPrimary" : "FloatGhost")
         };
         if (action != null)
-            button.Click += (_, _) => Run(action);
+            button.Click += (_, _) => action();
         return button;
     }
 

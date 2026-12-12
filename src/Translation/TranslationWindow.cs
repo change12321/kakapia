@@ -54,6 +54,33 @@ internal sealed class TranslationWindow : Window
     }
 
     private readonly App app;
+    private readonly ReadAloud reader;
+    private Button? speaking;
+
+    private Button SpeechButton(Func<string> read, bool original)
+    {
+        var button = new Button
+        {
+            Content = "朗读", Height = 23, MinWidth = 37, Padding = new Thickness(4, 0, 4, 0),
+            Template = FlatTemplate(5), Background = Brushes.Transparent, Foreground = Accent,
+            Focusable = false, FontSize = 11.5, Cursor = Cursors.Hand,
+            ToolTip = "本机朗读选中文字或" + (original ? "原文" : "译文") + "，再点停止"
+        };
+        button.Click += (_, _) =>
+        {
+            bool stop = speaking == button && reader.Active;
+            if (speaking != null) speaking.Content = "朗读";
+            if (stop) { reader.Stop(); speaking = null; status.Text = "已停止朗读"; return; }
+            speaking = button;
+            string lang = original ? TranslationLanguages.SourceCode(sourceLang) : TranslationLanguages.Code(targetLang);
+            reader.Play(read(), lang, message =>
+            {
+                status.Text = message;
+                button.Content = reader.Active ? "停止" : "朗读";
+            });
+        };
+        return button;
+    }
     private readonly List<ResultState> results = new();
     private readonly Dictionary<ResultState, CardRefs> cards = new();
     private Palette palette = Dark;
@@ -64,20 +91,22 @@ internal sealed class TranslationWindow : Window
     private string targetLang;
     private LanguagePicker? sourcePicker;
     private LanguagePicker? targetPicker;
+    private CheckBox? lookupToggle;
+    internal void SyncLookup() { if (lookupToggle != null) lookupToggle.IsChecked = app.Settings.WordLookup; }
     private TextBox input = null!;
     private TextBlock? placeholder;
     private StackPanel? resultHost;
     private TextBlock status = null!;
     private Button submit = null!;
-    private Border? pinChip;
     private CancellationTokenSource? pending;
     private SelectedText.Target? originalTarget;
     private string? selectedOriginal;
 
-    internal TranslationWindow(App app, bool topmost = false)
+    internal TranslationWindow(App app)
     {
         this.app = app;
-        Topmost = topmost;
+        reader = new ReadAloud(Dispatcher);
+        ResultWindows.Configure(this);
         palette = Theme.IsLight ? Light : Dark;
         compare = app.Settings.ParagraphCompare;
         sourceLang = TranslationLanguages.NormalizeSource(app.Settings.SourceLanguage);
@@ -86,20 +115,28 @@ internal sealed class TranslationWindow : Window
         Title = "kakapia · 翻译";
         Icon = BitmapFrameForIcon();
         WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
-        Background = Brushes.Transparent;
+        Background = Frozen(palette.Window);
         ResizeMode = ResizeMode.CanResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Width = 560;
-        Height = 640;
+        Width = 570;
+        Height = 554;
         MinWidth = 480;
         MinHeight = 380;
         FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI");
 
         BuildUi();
         RenderResults();
-        Loaded += (_, _) => input.Focus();
-        Closed += (_, _) => Cancel();
+        Loaded += (_, _) => { if (ShowActivated) input.Focus(); };
+        Closed += (_, _) =>
+        {
+            reader.Stop();
+            Cancel();
+            cards.Clear();
+            resultHost?.Children.Clear();
+            resultHost = null;
+            results.Clear();
+            Content = null;
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
@@ -218,6 +255,7 @@ internal sealed class TranslationWindow : Window
 
     private void BuildUi()
     {
+        Background = Frozen(palette.Window);
         var shell = new Border
         {
             CornerRadius = new CornerRadius(10),
@@ -252,17 +290,16 @@ internal sealed class TranslationWindow : Window
 
     private FrameworkElement TopBar()
     {
-        var bar = new Grid { Height = 38, Margin = new Thickness(8, 2, 8, 0) };
+        var bar = new Grid { Height = 42, Margin = new Thickness(15, 2, 10, 0) };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition());
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        pinChip = new Border { Child = PinButton(), VerticalAlignment = VerticalAlignment.Center };
-        left.Children.Add(pinChip);
+        left.Children.Add(Glyph(IconGlyph.Translate, 17, Accent));
         left.Children.Add(new TextBlock
         {
-            Text = "翻译", FontSize = 12, Foreground = Muted,
+            Text = "翻译", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Ink,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0)
         });
         bar.Children.Add(left);
@@ -367,6 +404,7 @@ internal sealed class TranslationWindow : Window
         }
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        actions.Children.Add(SpeechButton(() => state.Text, false));
         actions.Children.Add(IconButton(0xEA7A, "复制译文", () => Copy(state.Text), 22, 13));
         if (originalTarget is { } target1)
             actions.Children.Add(IconButton(0xEA7C, "插回选区", async () =>
@@ -390,20 +428,10 @@ internal sealed class TranslationWindow : Window
         return box;
     }
 
-    private FrameworkElement PinButton()
+    internal void BringForward()
     {
-        var button = new Button
-        {
-            Width = 26, Height = 26, Padding = new Thickness(0), Focusable = false, Cursor = Cursors.Hand,
-            Template = FlatTemplate(6), Background = Brushes.Transparent, Content = Glyph(0xEC9C, 14, Topmost ? Accent : Muted)
-        };
-        button.Click += (_, _) =>
-        {
-            Topmost = !Topmost;
-            button.Content = Glyph(0xEC9C, 14, Topmost ? Accent : Muted);
-            status.Text = Topmost ? "窗口已置顶" : "已取消置顶";
-        };
-        return button;
+        Activate();
+        input.Focus();
     }
 
     private FrameworkElement TranslateBody()
@@ -432,7 +460,10 @@ internal sealed class TranslationWindow : Window
     private FrameworkElement InputCard()
     {
         input = Editor(() => { }, true, 0);
-        input.MinHeight = 96;
+        WordDictionary.Attach(input, app);
+        input.MinHeight = 78;
+        input.UndoLimit = 32;
+        TextBlock.SetLineHeight(input, 22);
         input.MaxHeight = 168;
         placeholder = new TextBlock
         {
@@ -466,6 +497,7 @@ internal sealed class TranslationWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition());
 
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        left.Children.Add(SpeechButton(() => input.SelectionLength > 0 ? input.SelectedText : input.Text, true));
         left.Children.Add(IconButton(0xEA6F, "粘贴", () => ClipboardAction(() =>
         {
             if (Clipboard.ContainsText()) input.Text = input.Text.Length == 0
@@ -481,15 +513,25 @@ internal sealed class TranslationWindow : Window
             input.Focus();
         }));
         left.Children.Add(IconButton(0xEB55, "取消请求", Cancel));
-        row.Children.Add(left);
-
-        var right = new TextBlock
+        var lookup = lookupToggle = new CheckBox
         {
-            Text = "原文：自动识别", FontSize = 11, Foreground = Muted,
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+            Content = "划词词典", Style = (Style)Application.Current.Resources["FloatCheck"], IsChecked = app.Settings.WordLookup, Foreground = Ink,
+            Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "选中单个英文单词并松开鼠标时，发送该词到有道查询释义。点击英美音标播放发音。"
         };
-        Grid.SetColumn(right, 1);
-        row.Children.Add(right);
+        lookup.Checked += ToggleLookup;
+        lookup.Unchecked += ToggleLookup;
+        void ToggleLookup(object sender, RoutedEventArgs e)
+        {
+            if (!lookup.IsLoaded || lookup.IsChecked == app.Settings.WordLookup) return;
+            try { app.UpdateSettings(app.Settings with { WordLookup = lookup.IsChecked == true }, notifyDashboard: false); }
+            catch (Exception ex) { lookup.IsChecked = app.Settings.WordLookup; status.Text = ex.Message; }
+        }
+        lookup.IsVisibleChanged += (_, _) => { if (lookup.IsVisible) lookup.IsChecked = app.Settings.WordLookup; };
+        row.Children.Add(left);
+        lookup.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(lookup, 1);
+        row.Children.Add(lookup);
         return row;
     }
 
@@ -643,9 +685,12 @@ internal sealed class TranslationWindow : Window
         {
             Text = state.Text, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = Ink,
-            FontSize = 13.5, Padding = new Thickness(0), MinHeight = 40, MaxHeight = 190,
+            FontSize = 14, Padding = new Thickness(0), MinHeight = 26, MaxHeight = 190,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, CaretBrush = Accent
         };
+        output.IsUndoEnabled = false;
+        TextBlock.SetLineHeight(output, 22);
+        WordDictionary.Attach(output, app);
         System.Windows.Automation.AutomationProperties.SetName(output, "译文 " + state.Choice.Name);
 
         var body = new Border { Child = output, Visibility = state.Collapsed ? Visibility.Collapsed : Visibility.Visible };
@@ -659,6 +704,7 @@ internal sealed class TranslationWindow : Window
         header.Children.Add(collapse);
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        actions.Children.Add(SpeechButton(() => output.SelectionLength > 0 ? output.SelectedText : output.Text, false));
         actions.Children.Add(IconButton(0xEA7A, "复制译文", () => Copy(output.Text), 22, 13));
         if (originalTarget is { } target)
             actions.Children.Add(IconButton(0xEA7C, "插回选区", async () =>
@@ -754,6 +800,12 @@ internal sealed class TranslationWindow : Window
     }
     // ---------- 翻译流程 ----------
 
+    internal void PromptForSelection()
+    {
+        status.Text = "未读取到选区，请粘贴要翻译的文字或重新选择。";
+        input.Focus();
+    }
+
     internal void TranslateSelection(string value, SelectedText.Target? target)
     {
         Cancel();
@@ -782,7 +834,8 @@ internal sealed class TranslationWindow : Window
                 SourceLanguage = TranslationLanguages.NormalizeSource(sourceLang),
                 TargetLanguage = TranslationLanguages.Normalize(targetLang)
             };
-            app.UpdateSettings(settings);
+            if (settings.SourceLanguage != app.Settings.SourceLanguage || settings.TargetLanguage != app.Settings.TargetLanguage)
+                app.UpdateSettings(settings);
 
             var selected = ChosenServices();
             if (selected.Length == 0)
@@ -957,8 +1010,10 @@ internal sealed class TranslationWindow : Window
         return button;
     }
 
+    private static readonly Dictionary<(bool Light, double Radius), ControlTemplate> Templates = new();
     private ControlTemplate FlatTemplate(double radius)
     {
+        if (Templates.TryGetValue((LightTheme, radius), out var cached)) return cached;
         var border = new FrameworkElementFactory(typeof(Border));
         border.Name = "Surface";
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
@@ -978,6 +1033,7 @@ internal sealed class TranslationWindow : Window
         var disabled = new Trigger { Property = IsEnabledProperty, Value = false };
         disabled.Setters.Add(new Setter(UIElement.OpacityProperty, .45, "Surface"));
         template.Triggers.Add(disabled);
+        Templates[(LightTheme, radius)] = template;
         return template;
     }
 
@@ -1032,7 +1088,7 @@ internal sealed class TranslationWindow : Window
                 PlacementTarget = anchor, Placement = PlacementMode.Bottom,
                 Style = MenuStyle
             };
-            foreach (string item in items)
+            foreach (string item in items[0] == TranslationLanguages.Auto ? TranslationLanguages.Sources : TranslationLanguages.Names)
             {
                 var entry = new MenuItem
                 {
@@ -1052,6 +1108,7 @@ internal sealed class TranslationWindow : Window
 
     private static Style MenuStyle => (Style)Application.Current.Resources["PopupMenu"];
     private static Style MenuItemStyle => (Style)Application.Current.Resources["PopupMenuItem"];
-    private static ImageSource BitmapFrameForIcon() =>
+    private static ImageSource? sharedIcon;
+    private static ImageSource BitmapFrameForIcon() => sharedIcon ??=
         System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/kakapia.ico"));
 }

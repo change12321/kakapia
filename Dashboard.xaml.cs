@@ -69,7 +69,7 @@ internal partial class Dashboard : Window
         {
             if (page == Page.Library)
                 LoadLibrary();
-            else if (page == Page.Settings && PageRegular.IsVisible)
+            else if (page == Page.Settings && PageRegular.Visibility == Visibility.Visible)
                 RefreshRegularStatus();
         };
         Loaded += (_, _) => FitToScreen();
@@ -118,6 +118,7 @@ internal partial class Dashboard : Window
 
     private void InitializeSettings()
     {
+        CustomLanguages.Text = TranslationLanguages.CustomText;
         TargetLanguagePicker.ItemsSource = TranslationLanguages.Names;
         BindToolbarDrop(ToolbarOrderHost, ToolbarLayout.Area.Main);
         BindToolbarDrop(ToolbarMoreHost, ToolbarLayout.Area.More);
@@ -258,7 +259,7 @@ internal partial class Dashboard : Window
         FolderPath.Text = settings.SaveDirectory;
         SavePathText.Text = Shorten(settings.SaveDirectory);
         StartupDashboard.IsChecked = settings.OpenDashboard;
-        if (page == Page.Settings && PageRegular.IsVisible)
+        if (page == Page.Settings && PageRegular.Visibility == Visibility.Visible)
             RefreshRegularStatus();
         NavRegular.Tag = settings.VirtualKey == 0 ? "未设置" : settings.Shortcut;
         StyleChip(LayoutOverlay, settings.Layout == TranslateLayout.Overlay);
@@ -276,7 +277,7 @@ internal partial class Dashboard : Window
         ClipKeepBox.IsEnabled = settings.KeepClipboard;
         SyncClipKeep(settings.ClipboardKeep, save: false);
         if (page == Page.Settings && PageServices.IsVisible) RenderProviders();
-        if (page == Page.Settings && PageTranslationServices.IsVisible) RenderTranslationChoices();
+        if (page == Page.Settings && PageTranslationServices.Visibility == Visibility.Visible) RenderTranslationChoices();
         UpdateServiceState(settings);
         if (page == Page.Settings && PageApi.IsVisible) RenderProfiles(settings);
         if (!ApiBaseBox.IsKeyboardFocusWithin)
@@ -304,9 +305,10 @@ internal partial class Dashboard : Window
     {
         var login = WindowsStartup.Read();
         LoginStartup.IsEnabled = login.Readable;
-        LoginStartup.IsChecked = login.Registered;
+        LoginStartup.IsChecked = login.Registered && login.Blocked == false;
+        RemoveLogin.Visibility = login.Registered && login.Blocked != false ? Visibility.Visible : Visibility.Collapsed;
         SilentLogin.IsChecked = login.Silent;
-        SilentLogin.IsEnabled = login.Registered && !login.NeedsRepair;
+        SilentLogin.IsEnabled = login.Registered && login.Blocked == false && !login.NeedsRepair;
         LoginDetail.Text = login.Detail + (login.Registered ? login.Blocked switch
         {
             true => "。Windows 已禁用，请在系统启动设置中启用 kakapia。",
@@ -318,7 +320,7 @@ internal partial class Dashboard : Window
         LoginPath.Visibility = login.Registered ? Visibility.Visible : Visibility.Collapsed;
         RepairLogin.Visibility = login.NeedsRepair ? Visibility.Visible : Visibility.Collapsed;
         RepairLogin.ToolTip = "改为当前目录，并保留原启动方式：" + AppContext.BaseDirectory;
-        SystemLogin.Visibility = login.Registered && login.Blocked != false ? Visibility.Visible : Visibility.Collapsed;
+        SystemLogin.Visibility = login.Blocked != false && login.Readable ? Visibility.Visible : Visibility.Collapsed;
         ClipCountBadge.Text = ClipboardHistory.Count() + " 张";
     }
 
@@ -947,6 +949,7 @@ internal partial class Dashboard : Window
     internal CheckBox LoginStartup => SettingsElement<CheckBox>();
     private TextBlock LoginDetail => SettingsElement<TextBlock>();
     private TextBlock LoginPath => SettingsElement<TextBlock>();
+    private Button RemoveLogin => SettingsElement<Button>();
     private Button RepairLogin => SettingsElement<Button>();
     private Button SystemLogin => SettingsElement<Button>();
     internal CheckBox SilentLogin => SettingsElement<CheckBox>();
@@ -972,6 +975,22 @@ internal partial class Dashboard : Window
     internal TextBlock OcrCurrent => SettingsElement<TextBlock>();
     internal WrapPanel OcrProviderGrid => SettingsElement<WrapPanel>();
     internal TextBlock TransCurrent => SettingsElement<TextBlock>();
+    private TextBox CustomLanguages => SettingsElement<TextBox>();
+
+    private void SaveLanguages(object sender, RoutedEventArgs e)
+    {
+        if (!Safely(() => TranslationLanguages.SaveCustom(CustomLanguages.Text, app.Settings))) return;
+        refreshing = true;
+        try
+        {
+            TargetLanguagePicker.ItemsSource = TranslationLanguages.Names;
+            TargetLanguagePicker.SelectedItem = app.Settings.TargetLanguage;
+            CustomLanguages.Text = TranslationLanguages.CustomText;
+            LangHint.Text = "已保存 · 语言列表已更新";
+        }
+        finally { refreshing = false; }
+    }
+
     internal ComboBox TargetLanguagePicker => SettingsElement<ComboBox>();
     internal TextBlock LangHint => SettingsElement<TextBlock>();
     internal WrapPanel TranslateProviderGrid => SettingsElement<WrapPanel>();
@@ -1797,10 +1816,26 @@ internal partial class Dashboard : Window
 
     private void SystemLoginClick(object sender, RoutedEventArgs e) =>
         Safely(() => Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true }));
+    private void RemoveLoginClick(object sender, RoutedEventArgs e)
+    {
+        Safely(() => WindowsStartup.Configure(false, true));
+        RefreshRegularStatus();
+    }
+
     private void ToggleLoginStartup(object sender, RoutedEventArgs e)
     {
-        Safely(() => WindowsStartup.Configure(LoginStartup.IsChecked == true, SilentLogin.IsChecked == true));
-        RefreshStatus();
+        bool enable = LoginStartup.IsChecked == true;
+        bool silent = SilentLogin.IsChecked == true;
+        var current = WindowsStartup.Read();
+        if (enable && current.Registered && current.Blocked != false)
+        {
+            RefreshRegularStatus();
+            SystemLoginClick(sender, e);
+            return;
+        }
+        bool saved = Safely(() => WindowsStartup.Configure(enable, silent));
+        RefreshRegularStatus();
+        if (saved && enable && WindowsStartup.Read().Blocked != false) SystemLoginClick(sender, e);
     }
 
     // ---------- 识别与翻译 ----------

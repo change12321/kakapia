@@ -430,9 +430,13 @@ internal sealed partial class CaptureWindow
             if (!home.PageToolbar.IsVisible || home.PageAbout.IsVisible
                 || home.ToolbarOrderHost.Children.Count != ToolbarLayout.Order.Count(slot => !ToolbarLayout.IsHidden(slot.Id) && !ToolbarLayout.IsInMore(slot.Id)))
                 throw new InvalidOperationException("工具栏排序页没有列出全部按钮。");
-            foreach (string id in new[] { "table", "colorPicker", "qr" })
+            foreach (string id in new[] { "table", "colorPicker", "qr", "saveAs", "copyImage", "regionOptions", "clearMarks" })
                 if (!ToolbarLayout.Order.Any(slot => slot.Id == id))
                     throw new InvalidOperationException("工具栏缺少 " + id);
+            var parsedWord = WordDictionary.Parse("""{"ec":{"word":[{"ukphone":"UK","usphone":"US","trs":[{"tr":[{"l":{"i":["n. 布局"]}}]}]}]}}""");
+            if (parsedWord != ("UK", "US", "n. 布局") || TranslationLanguages.Parse("泰语=th;意大利语=it").Length != 2)
+                throw new InvalidOperationException("查词或自定义语言解析失败");
+            log.AppendLine("词典释义、英美音标解析、自定义语种、四个可配置菜单项通过");
             if (DesktopSettings.DefaultProfiles().Any(profile => profile.Name == "硅基流动")
                 || TranslationLanguages.Code("日语") != "ja"
                 || TranslationLanguages.MyMemoryPair("こんにちは", "fr") != "ja|fr")
@@ -458,6 +462,7 @@ internal sealed partial class CaptureWindow
             secondWorkspace.UpdateLayout();
             if (ReferenceEquals(workspace, secondWorkspace) || !workspace.IsVisible || !secondWorkspace.IsVisible)
                 throw new InvalidOperationException("翻译窗口无法共存");
+            if (workspace.Topmost || secondWorkspace.Topmost) throw new InvalidOperationException("翻译窗口不应置顶");
             secondWorkspace.PreviewResults(("第二个窗口", 0.1));
             secondWorkspace.Close();
             if (!workspace.IsVisible) throw new InvalidOperationException("关闭影响了其他翻译窗口");
@@ -545,7 +550,11 @@ internal sealed partial class CaptureWindow
                 throw new InvalidOperationException("原位译文覆盖层没有挂到截图上。");
             // 导出必须带上覆盖层：同一块选区，有覆盖层和没覆盖层的像素要不一样。
             var withOverlay = overlay.Result();
-            overlay.translatedOverlay = null;
+            overlay.Recognize("图片翻译");
+            if (overlay.translatedOverlay != null) throw new InvalidOperationException("未切换为原图");
+            overlay.Recognize("图片翻译");
+            if (overlay.translatedOverlay != translated) throw new InvalidOperationException("未复用译文缓存");
+            overlay.Recognize("图片翻译");
             var withoutOverlay = overlay.Result();
             int row = Math.Min(withOverlay.PixelHeight, withoutOverlay.PixelHeight) / 2;
             int columns = Math.Min(withOverlay.PixelWidth, withoutOverlay.PixelWidth);
@@ -555,7 +564,20 @@ internal sealed partial class CaptureWindow
             withoutOverlay.CopyPixels(new Int32Rect(0, row, columns, 1), plainPixels, columns * 4, 0);
             if (overlayPixels.SequenceEqual(plainPixels))
                 throw new InvalidOperationException("导出结果里没有带上原位译文覆盖层。");
+            overlay.selection = new Rect(25, 20, 240, 100);
+            overlay.Refresh();
+            if (overlay.cachedTranslation != null) throw new InvalidOperationException("新选区残留旧译文");
             overlay.Close();
+            var grouped = Paragraphs([[new("abc", 0, 0, 80, 15)], [new("def", 0, 18, 80, 15)], [new("ghi", 0, 58, 80, 15)]],
+                ["abc","def","ghi"]);
+            if (!grouped.Text.SequenceEqual(new[] {"abc def", "ghi"})) throw new InvalidOperationException("图片段落合并失败");
+            var chat = Paragraphs([[new("Engineer", 9, 11, 299, 31)], [new("@user", 29, 57, 606, 31)],
+                [new("comments", 27, 83, 630, 36)]], ["Engineer", "@user", "comments"]);
+            if (!chat.Text.SequenceEqual(new[] { "Engineer", "@user comments" }) ||
+                ReadAloud.Detect("speed") != "en" || ReadAloud.Detect("本地朗读") != "zh")
+                throw new InvalidOperationException("标题分段或朗读语言识别失败");
+            log.AppendLine("覆盖翻译：标题和正文分离，连续正文合段，中英朗读语言识别通过");
+            log.AppendLine("图片翻译：译文与原文往返切换、变更选区清缓存、自然段合并通过");
             log.AppendLine("图片翻译原位覆盖（不另起窗口、导出包含译文）通过");
 
             // 表格：某行缺了中间的格子也要落在正确的列上，否则粘进 Excel 会串列。
@@ -970,7 +992,7 @@ internal sealed partial class CaptureWindow
             {
                 var rec = window.RecordingSetupCard(new System.Drawing.Rectangle(700, 300, 320, 240), (_, _, _, _) => { });
                 RenderCard(rec, Path.ChangeExtension(report, ".card.rec.png"));
-                var (text, _) = window.OcrCard("文字识别", window.frame.Image, [],
+                var (text, _) = OcrCard("文字识别", window.frame.Image, [],
                     "SECTION A–A\n第一行识别结果\n第二行识别结果，带标点与数字 800。\n最后一行",
                     "文本|*.txt", "识别结果.txt", "4 行 · 38 字 · 412 ms · 本地 PaddleOCR");
                 RenderCard(text, Path.ChangeExtension(report, ".card.text.png"));
@@ -1071,7 +1093,7 @@ internal sealed partial class CaptureWindow
                         throw new InvalidOperationException($"图片预览缩放失败：{action}");
                 }
                 log.AppendLine("图片预览：放大、缩小、原大与适配按钮通过");
-                var (ocrCard, ocrEditor) = window.OcrCard("文字识别", window.frame.Image, demoRows,
+                var (ocrCard, ocrEditor) = OcrCard("文字识别", window.frame.Image, demoRows,
                     string.Join(Environment.NewLine, demoOrigins), "文本|*.txt", "识别结果.txt",
                     "3 行 · 32 字 · 412 ms · 本地 PaddleOCR");
                 ocrEditor.Select(0, 2);
@@ -1082,8 +1104,11 @@ internal sealed partial class CaptureWindow
                     throw new InvalidOperationException("OCR 翻译全文错误");
                 log.AppendLine("识别结果翻译：选中文字与全文取值通过");
                 RenderCard(ocrCard, Path.ChangeExtension(report, ".card.ocr.png"));
-                var panels = window.PanelsCard(window.frame.Image, demoRows, demoOrigins, demoTranslated,
+                var panels = PanelsCard(window.frame.Image, demoRows, demoOrigins, demoTranslated,
                     "3 行 · 612 ms · 本地 PaddleOCR + 自定义接口");
+                if (ocrCard.Window.Topmost || panels.Window.Topmost)
+                    throw new InvalidOperationException("识别结果或图片翻译窗口不应置顶");
+                log.AppendLine("文字识别、图片翻译及多窗口翻译均未置顶");
                 RenderCard(panels, Path.ChangeExtension(report, ".card.panels.png"));
                 WritePng(ComposeTranslation(window.frame.Image, demoRows, demoTranslated),
                     Path.ChangeExtension(report, ".translated.png"));

@@ -25,13 +25,28 @@ internal sealed partial class CaptureWindow
     private bool recognizing;
     private sealed record TextBoxResult(string Value, double X, double Y, double Width, double Height);
 
-    private void Recognize(string mode) => RecognizeImage(Result(), mode);
+    private Rect overlayArea;
+    private BitmapSource? cachedTranslation;
+
+    private void Recognize(string mode)
+    {
+        if (mode == "图片翻译" && cachedTranslation != null && overlayArea == selection && translatedOverlayStatus != null)
+        {
+            translatedOverlay = translatedOverlay == null ? cachedTranslation : null;
+            Toast(translatedOverlay == null ? "已恢复原文 · 再点翻译查看译文" : "已显示译文 · 再点翻译查看原文", closeCapture: false);
+            Refresh();
+            return;
+        }
+        RecognizeImage(Result(), mode);
+    }
 
     private async void RecognizeImage(BitmapSource image, string mode)
     {
         if (recognizing)
             return;
         recognizing = true;
+        var sourceSelection = selection;
+        var sourceFrame = frame;
         var settings = ((App)Application.Current).Settings;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         bool fullScreen = mode == "全屏翻译";
@@ -93,17 +108,42 @@ internal sealed partial class CaptureWindow
                 case "图片翻译":
                 case "全屏翻译":
                     var translationSettings = fullScreen ? TranslationChoices.ForSingleMode(settings, replace: false) : settings;
-                    string translatedText = await RemoteServices.TranslateSelectedAsync(translationSettings, recognized);
-                    if (fullScreen && !IsVisible) return;
-                    string translator = RemoteServices.TranslatorName(translationSettings.Translator);
-                    var translated = AlignLines(translatedText, rows);
+                    if (!fullScreen && (sourceSelection != selection || sourceFrame != frame || !IsLoaded)) return;
+                    bool panels = !fullScreen && settings.Layout == TranslateLayout.Panels;
                     var origins = rows.Select(row => string.Join(" ", row.Select(block => block.Value))).ToArray();
-                    string note = $"{rows.Length} 行 · {watch.ElapsedMilliseconds} ms · {engineName} + {translator}";
-                    // 译文一律原位覆盖在原图上，不再另开窗口；「并排对照」仍按设置走。
-                    if (!fullScreen && settings.Layout == TranslateLayout.Panels && rows.Length > 1)
-                        ShowPanels(image, rows, origins, translated, note);
+                    if (rows.Length > 0)
+                    {
+                        (rows, origins) = Paragraphs(rows, origins);
+                        recognized = string.Join("\n\n", origins);
+                    }
+                    // Small selections: translate natural paragraphs separately so headings never spill into the body.
+                    string[] parts;
+                    if (origins.Length is > 1 and <= 4)
+                    {
+                        parts = await Task.WhenAll(origins.Select(text => RemoteServices.TranslateSelectedAsync(translationSettings, text)));
+                    }
                     else
-                        ApplyTranslatedOverlay(ComposeTranslation(image, rows, translated), note);
+                    {
+                        string result = await RemoteServices.TranslateSelectedAsync(translationSettings, recognized);
+                        parts = result.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                    }
+                    string translatedText = string.Join("\n", parts);
+                    if (fullScreen ? !IsVisible : sourceSelection != selection || sourceFrame != frame || !IsLoaded) return;
+                    string translator = RemoteServices.TranslatorName(translationSettings.Translator);
+                    string note = $"{rows.Length} 段 · {watch.ElapsedMilliseconds} ms · {engineName} + {translator}";
+                    if (panels)
+                    {
+                        if (rows.Length == 0 || parts.Length != rows.Length)
+                        {
+                            // Don't split a sentence by character count when a provider merges paragraphs.
+                            origins = [recognized];
+                            parts = [translatedText.Trim()];
+                            rows = [rows.SelectMany(row => row).ToArray()];
+                        }
+                        ShowPanels(image, rows, origins, parts, note);
+                    }
+                    else
+                        ApplyTranslatedOverlay(ComposeTranslation(image, rows, parts.Length == rows.Length ? parts : AlignLines(translatedText, rows)), note);
                     break;
                 case "表格识别":
                 {
@@ -140,6 +180,7 @@ internal sealed partial class CaptureWindow
         {
             recognizing = false;
             busy = null;
+            if (IsLoaded && IsVisible) Refresh();
         }
     }
 
@@ -380,14 +421,17 @@ internal sealed partial class CaptureWindow
         {
             var bounds = new Rect(0, 0, image.PixelWidth, image.PixelHeight);
             dc.DrawImage(image, bounds);
-            var labels = new List<(Rect Line, string Value, Color Ink)>();
+            var labels = new List<(Rect Line, string Value, Color Ink, double Size)>();
             for (int index = 0; index < rows.Length && index < translated.Length; index++)
             {
                 string text = translated[index].Trim();
                 Rect line = LineRect(rows[index], bounds);
                 if (line.IsEmpty || line.Width < 3 || line.Height < 3)
                     continue;
-                Color background = SampleBackground(pixels, stride, image.PixelWidth, image.PixelHeight, line);
+                var blocks = rows[index];
+                double median = blocks.Select(b => b.Height).Order().ElementAt(blocks.Length / 2);
+                var sample = LineRect([blocks.MaxBy(b => b.Width)!], bounds);
+                Color background = SampleBackground(pixels, stride, image.PixelWidth, image.PixelHeight, sample.IsEmpty ? line : sample);
                 var ink = Luminance(background) > 135
                     ? Color.FromRgb(0x15, 0x17, 0x1b)
                     : Color.FromRgb(0xf6, 0xf7, 0xfa);
@@ -396,24 +440,33 @@ internal sealed partial class CaptureWindow
                 fill.Intersect(bounds);
                 dc.DrawRectangle(new SolidColorBrush(background), null, fill);
 
-                if (text.Length > 0) labels.Add((line, text, ink));
+                if (text.Length > 0) labels.Add((line, text, ink, Math.Max(6, median * .79)));
             }
-            foreach (var (line, text, ink) in labels)
+            foreach (var (line, text, ink, size) in labels)
             {
-                double size = Math.Max(6, line.Height * .78);
-                var formatted = Text(text, typeface, size, new SolidColorBrush(ink));
-                if (formatted.Width > line.Width - 2 && formatted.Width > 0)
+                var brush = new SolidColorBrush(ink);
+                FormattedText Layout(double fontSize)
                 {
-                    size = Math.Max(5, size * (line.Width - 2) / formatted.Width);
-                    formatted = Text(text, typeface, size, new SolidColorBrush(ink));
+                    var formatted = Text(text, typeface, fontSize, brush);
+                    formatted.MaxTextWidth = Math.Max(1, line.Width - 2);
+                    formatted.LineHeight = fontSize * 1.38;
+                    formatted.Trimming = TextTrimming.None;
+                    return formatted;
                 }
-                if (formatted.Height > line.Height + 2 && formatted.Height > 0)
+                var label = Layout(size);
+                if (label.Height > line.Height)
                 {
-                    size = Math.Max(5, size * line.Height / formatted.Height);
-                    formatted = Text(text, typeface, size, new SolidColorBrush(ink));
+                    double low = Math.Min(4, line.Height / 1.4), high = size;
+                    for (int pass = 0; pass < 9; pass++)
+                    {
+                        double mid = (low + high) / 2;
+                        if (Layout(mid).Height <= line.Height) low = mid;
+                        else high = mid;
+                    }
+                    label = Layout(low);
                 }
                 dc.PushClip(new RectangleGeometry(line));
-                dc.DrawText(formatted, new Point(line.X + 1, line.Y + Math.Max(0, (line.Height - formatted.Height) / 2)));
+                dc.DrawText(label, new Point(line.X + 1, line.Y + Math.Clamp((line.Height - label.Height) / 2, 0, 3)));
                 dc.Pop();
             }
         }
@@ -429,9 +482,10 @@ internal sealed partial class CaptureWindow
     /// </summary>
     internal void ApplyTranslatedOverlay(BitmapSource translated, string status)
     {
-        translatedOverlay = translated;
+        overlayArea = selection;
+        translatedOverlay = cachedTranslation = translated;
         translatedOverlayStatus = status;
-        Toast("译文已覆盖原文 · Enter 复制  Ctrl+S 保存", closeCapture: false);
+        Toast("已显示译文 · 再点翻译查看原文", closeCapture: false);
         surface.Cursor = Cursors.Arrow;
         Refresh();
         surface.InvalidateVisual();
@@ -446,11 +500,39 @@ internal sealed partial class CaptureWindow
         var card = PanelsCard(image, rows, origins, translated, status);
         card.Window.Show();
         Close();
+        ResultWindows.ScheduleCleanup();
     }
 
-    private FloatCard PanelsCard(BitmapSource image, TextBoxResult[][] rows, string[] origins, string[] translated, string status)
+    private static (TextBoxResult[][] Boxes, string[] Text) Paragraphs(TextBoxResult[][] rows, string[] origins)
     {
-        var card = CreateCard("图片翻译", status + " · 左右对照");
+        List<TextBoxResult[]> boxes = [];
+        List<string> paragraphs = [];
+        int start = 0;
+        for (int i = 1; i <= rows.Length; i++)
+        {
+            if (i < rows.Length && rows[i - 1].Length > 0 && rows[i].Length > 0)
+            {
+                var last = rows[i - 1][0];
+                var next = rows[i][0];
+                double h = Math.Max(1, Math.Max(last.Height, next.Height));
+                bool bullet = Regex.IsMatch(origins[i], @"^\s*(?:[•●▪]|[-*]\s|\d+[、.)]\s*)");
+                bool heading = origins[i].TrimStart().StartsWith('@') ||
+                    (i == 1 && last.Width < next.Width * .6 && next.Y - last.Y > h * 1.28);
+                if (!heading && !bullet && next.Y - last.Y < h * 1.65 && Math.Abs(next.X - last.X) < h * 2.4)
+                    continue;
+            }
+            boxes.Add(rows[start..i].SelectMany(row => row).ToArray());
+            string joined = string.Join(" ", origins[start..i]);
+            joined = Regex.Replace(joined, @"(?<=[a-z])- (?=[a-z])", "-");
+            paragraphs.Add(Regex.Replace(joined, @"(?<=[一-鿿]) (?=[一-鿿])", ""));
+            start = i;
+        }
+        return (boxes.ToArray(), paragraphs.ToArray());
+    }
+
+    private static FloatCard PanelsCard(BitmapSource image, TextBoxResult[][] rows, string[] origins, string[] translated, string status)
+    {
+        var card = CreateCard("图片翻译", status + " · 左右对照", result: true);
         var pane = BuildImagePane(image, rows, 400, 360, null, .0);
         var stack = new StackPanel();
         var scroll = new ScrollViewer
@@ -476,14 +558,21 @@ internal sealed partial class CaptureWindow
         body.Children.Add(scroll);
         card.Body.Children.Add(body);
 
-        card.Actions.Children.Add(CardAction("复制译文", () =>
+        var showOriginal = CardToggle("显示原文", true);
+        showOriginal.Click += (_, _) =>
         {
-            Clipboard.SetText(string.Join(Environment.NewLine, texts));
-            card.Status.Text = $"已复制 {texts.Count} 行译文";
+            foreach (Border item in stack.Children)
+                ((StackPanel)item.Child).Children[1].Visibility = showOriginal.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        };
+        card.Actions.Children.Add(showOriginal);
+        card.Actions.Children.Add(ResultAction("复制译文", () =>
+        {
+            Clipboard.SetText(string.Join("\r\n\r\n", texts));
+            card.Status.Text = $"已复制 {texts.Count} 段译文";
             card.Status.Visibility = Visibility.Visible;
         }));
-        card.Actions.Children.Add(CardAction("复制图片", () => Clipboard.SetImage(image)));
-        card.Actions.Children.Add(CardAction("保存图片", () =>
+        card.Actions.Children.Add(ResultAction("复制图片", () => Clipboard.SetImage(image)));
+        card.Actions.Children.Add(ResultAction("保存图片", () =>
         {
             var path = ExportDialog("PNG 图片|*.png", $"翻译_{DateTime.Now:yyyyMMdd_HHmmss}.png");
             if (path.ShowDialog(card.Window) != true)
@@ -492,22 +581,27 @@ internal sealed partial class CaptureWindow
             card.Status.Text = "已保存 " + Path.GetFileName(path.FileName);
             card.Status.Visibility = Visibility.Visible;
         }));
-        card.Actions.Children.Add(CardAction("关闭", () => card.Window.Close(), primary: true));
+        card.Actions.Children.Add(ResultAction("关闭", () => card.Window.Close(), primary: true));
         return card;
     }
 
-    private Border PairRow(ImagePane pane, int index, string origin, string target)
+    private static Border PairRow(ImagePane pane, int index, string origin, string target)
     {
-        var content = new StackPanel { Margin = new Thickness(11, 7, 8, 7) };
-        content.Children.Add(new TextBlock
+        var content = new StackPanel { Margin = new Thickness(12, 9, 12, 10) };
+        content.Children.Add(new TextBox
         {
-            Text = origin, FontSize = 10.5, Foreground = FloatMuted, TextWrapping = TextWrapping.Wrap
+            Text = target, FontSize = 14, Foreground = FloatInk, IsReadOnly = true, BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(0)
         });
-        content.Children.Add(new TextBlock
+        WordDictionary.Attach((TextBox)content.Children[0], (App)Application.Current);
+        var original = new TextBox
         {
-            Text = target.Length == 0 ? "（空行）" : target, FontSize = 12.5, Foreground = FloatInk,
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0)
-        });
+            Text = origin, FontSize = 11.5, Foreground = FloatMuted, IsReadOnly = true, Background = Brushes.Transparent,
+            Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
+        };
+        WordDictionary.Attach(original, (App)Application.Current);
+        content.Children.Add(original);
         var rest = Kakapia.Theme.Named("FloatRow");
         var restLine = Kakapia.Theme.Named("FloatRowLine");
         var row = new Border
@@ -718,24 +812,25 @@ internal sealed partial class CaptureWindow
         card.Window.Show();
         editor.Focus();
         editor.SelectAll();
-        if (IsLoaded)
-            Close();
+        if (IsLoaded) Close();
+        ResultWindows.ScheduleCleanup();
     }
 
     private static string OcrTranslationInput(TextBox editor) =>
         editor.SelectionLength > 0 ? editor.SelectedText : editor.Text;
 
-    private (FloatCard Card, TextBox Editor) OcrCard(string title, BitmapSource image, TextBoxResult[][] rows,
+    private static (FloatCard Card, TextBox Editor) OcrCard(string title, BitmapSource image, TextBoxResult[][] rows,
         string value, string filter, string fileName, string status, string? link = null, string? markdown = null)
     {
-        var card = CreateCard(title, status);
+        var card = CreateCard(title, status, result: true);
         var editor = new TextBox
         {
-            Text = value, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Width = 410, Height = 360,
+            Text = value, UndoLimit = 32, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Width = 410, Height = 360,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Style = Theme("FloatInput"),
             FontSize = 13.5, Padding = new Thickness(12, 10, 12, 10)
         };
         // 行距：TextBox 自己没暴露 LineHeight，但里面那层 TextBoxView 认 TextBlock 的附加属性。
+        WordDictionary.Attach(editor, (App)Application.Current);
         TextBlock.SetLineHeight(editor, 24);
         TextBlock.SetLineStackingStrategy(editor, LineStackingStrategy.BlockLineHeight);
         bool linked = rows.Length > 0 && value == JoinRows(rows);
@@ -755,7 +850,7 @@ internal sealed partial class CaptureWindow
                 FontSize = 10.5, Foreground = FloatMuted, Margin = new Thickness(0, 8, 0, 0)
             });
 
-        var translate = CardAction("翻译", () =>
+        var translate = ResultAction("翻译", () =>
         {
             string input = OcrTranslationInput(editor);
             if (string.IsNullOrWhiteSpace(input))
@@ -765,25 +860,24 @@ internal sealed partial class CaptureWindow
                 return;
             }
             ((App)System.Windows.Application.Current).ShowTranslationWindow().TranslateSelection(input, null);
-        });
+        }, primary: true);
         translate.ToolTip = "翻译选中的文字，未选择时翻译全文";
         translate.Focusable = false;
-        card.Actions.Children.Add(translate);
-        card.Actions.Children.Add(CardAction("复制", () =>
+        card.Actions.Children.Add(ResultAction("复制", () =>
         {
             Clipboard.SetText(editor.Text);
             card.Status.Text = $"已复制 {editor.Text.Length} 个字符到剪贴板";
             card.Status.Visibility = Visibility.Visible;
         }));
         if (markdown != null)
-            card.Actions.Children.Add(CardAction("复制表格", () =>
+            card.Actions.Children.Add(ResultAction("复制表格", () =>
             {
                 Clipboard.SetText(markdown);
                 card.Status.Text = "已复制为 Markdown 表格，可直接粘进文档";
                 card.Status.Visibility = Visibility.Visible;
             }));
         if (link is { Length: > 0 } && IsWebLink(link))
-            card.Actions.Children.Add(CardAction("打开链接", () =>
+            card.Actions.Children.Add(ResultAction("打开链接", () =>
             {
                 try
                 {
@@ -798,7 +892,7 @@ internal sealed partial class CaptureWindow
                     card.Status.Visibility = Visibility.Visible;
                 }
             }));
-        card.Actions.Children.Add(CardAction("保存", () =>
+        card.Actions.Children.Add(ResultAction("保存", () =>
         {
             var path = ExportDialog(filter, fileName);
             if (path.ShowDialog(card.Window) != true)
@@ -816,9 +910,9 @@ internal sealed partial class CaptureWindow
                 card.Status.Text = "已保存 " + Path.GetFileName(path.FileName);
                 card.Status.Visibility = Visibility.Visible;
             }
-            catch (IOException ex) { ShowError("保存失败", ex.Message); }
+            catch (IOException ex) { card.Status.Text = ex.Message; card.Status.Visibility = Visibility.Visible; }
         }));
-        card.Actions.Children.Add(CardAction("关闭", () => card.Window.Close(), primary: true));
+        card.Actions.Children.Add(translate);
         return (card, editor);
     }
 

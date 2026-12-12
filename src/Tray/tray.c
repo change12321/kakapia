@@ -125,6 +125,8 @@ static BOOL send_worker(enum Command command)
     wchar_t title[64];
     swprintf(title, ARRAYSIZE(title), L"kakapia.Worker.%lu", (unsigned long)worker_pid);
     HWND endpoint = FindWindowExW(HWND_MESSAGE, NULL, NULL, title);
+    if (endpoint && (command == Translate || command == TranslateSelection))
+        AllowSetForegroundWindow(worker_pid);
     return endpoint && PostMessageW(endpoint, WorkerCommand, command, 0);
 }
 

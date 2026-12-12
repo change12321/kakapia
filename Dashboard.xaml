@@ -1018,6 +1018,7 @@
                                                     <TextBlock x:Name="LoginDetail" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Ink2}"/>
                                                     <TextBlock x:Name="LoginPath" FontSize="11" Foreground="{DynamicResource Ink4}" TextTrimming="CharacterEllipsis"/>
                                                     <WrapPanel>
+                                                        <Button x:Name="RemoveLogin" Content="移除启动项" Click="RemoveLoginClick" Style="{StaticResource Ghost}" Height="28" Margin="0,6,6,0" Padding="10,0"/>
                                                         <Button x:Name="RepairLogin" Content="一键修复" Click="RepairLoginClick" Style="{StaticResource Ghost}" Height="28" Margin="0,6,6,0" Padding="10,0"/>
                                                         <Button x:Name="SystemLogin" Content="打开 Windows 启动设置" Click="SystemLoginClick" Style="{StaticResource Ghost}" Height="28" Margin="0,6,0,0" Padding="10,0"/>
                                                     </WrapPanel>
@@ -1275,6 +1276,13 @@
                                                 <TextBlock x:Name="LangHint" Grid.Column="2" FontSize="11" Foreground="{DynamicResource Ink4}"
                                                            VerticalAlignment="Center" Margin="14,0,0,0" TextTrimming="CharacterEllipsis"/>
                                             </Grid>
+                                            <Expander Header="自定义语言" Foreground="{DynamicResource Ink2}" Margin="0,8,0,0">
+                                                <StackPanel Margin="4,6">
+                                                    <TextBlock Text="每行填写语言名=代码，例如 意大利语=it 或 泰语=th。服务须支持对应语种。删除一行并保存即可移除。" TextWrapping="Wrap" Foreground="{DynamicResource Ink3}" FontSize="11"/>
+                                                    <TextBox x:Name="CustomLanguages" Style="{StaticResource Field}" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Height="72" Margin="0,6" MaxLength="2000"/>
+                                                    <Button Content="保存语言" Style="{StaticResource Ghost}" Click="SaveLanguages" HorizontalAlignment="Left" Height="28" Padding="12,0"/>
+                                                </StackPanel>
+                                            </Expander>
                                             <WrapPanel x:Name="TranslateProviderGrid" Margin="0,10,0,2"/>
 
 

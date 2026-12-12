@@ -71,5 +71,9 @@ internal static class WindowsStartup
             key.SetValue(Name, Command(executable, silent), RegistryValueKind.String);
         else
             key.DeleteValue(Name, throwOnMissingValue: false);
+        var actual = Read();
+        if (!actual.Readable || actual.Registered != enabled ||
+            enabled && (actual.NeedsRepair || actual.Silent != silent))
+            throw new InvalidOperationException("启动项未成功保存，请检查系统权限或启动项管理软件。");
     }
 }

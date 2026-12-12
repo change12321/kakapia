@@ -1071,7 +1071,7 @@ internal sealed partial class CaptureWindow : Window
     private async void ReloadCapture()
     {
         Hide();
-        translatedOverlay = null;
+        translatedOverlay = cachedTranslation = null;
         translatedOverlayStatus = null;
         try
         {
@@ -1098,6 +1098,7 @@ internal sealed partial class CaptureWindow : Window
 
     private void Refresh()
     {
+        if (overlayArea != selection) { translatedOverlay = cachedTranslation = null; translatedOverlayStatus = null; }
         if (recordingTools != null)
         {
             recordingTools.Refresh();
@@ -1444,22 +1445,39 @@ internal sealed partial class CaptureWindow : Window
                 Resize(args.Delta > 0 ? 1.08 : 1 / 1.08);
         };
         var menu = new ContextMenu { Style = Theme("CaptureMenu"), PlacementTarget = content };
-        menu.Items.Add(Item("编辑标注…", EditPin));
-        var lockItem = Item("", () => locked = !locked);
-        menu.Opened += (_, _) => lockItem.Header = locked ? "解锁位置" : "锁定位置";
-        menu.Items.Add(lockItem);
-            menu.Items.Add(Item("鼠标穿透", () => SuspendPin(hide: false)));
-            menu.Items.Add(Item("隐藏贴图", () => SuspendPin(hide: true)));
-            menu.Items.Add(Item("复制", () => Clipboard.SetImage(image)));
-            menu.Items.Add(Item("另存为…", () =>
-            {
-                var path = ExportDialog("PNG 图片|*.png", "贴图.png");
-                if (path.ShowDialog(pin) == true) WriteImage(image, path.FileName);
-            }));
-            menu.Items.Add(Item("还原大小", () => Resize(originalWidth / width)));
-            menu.Items.Add(Item("不透明度 100%", () => pin.Opacity = 1));
-            menu.Items.Add(new Separator());
-        menu.Items.Add(Item("关闭", pin.Close));
+        MenuItem PinAction(string label, Action action)
+        {
+            var item = Item(label, action);
+            item.Padding = new Thickness(12, 5, 12, 5);
+            menu.Items.Add(item);
+            return item;
+        }
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        menu.HorizontalOffset = 6;
+        menu.VerticalOffset = 4;
+        PinAction("编辑标注…", EditPin);
+        PinAction("复制图片", () => Clipboard.SetImage(image));
+        PinAction("另存为…", () =>
+        {
+            var path = ExportDialog("PNG 图片|*.png", "贴图.png");
+            if (path.ShowDialog(pin) == true) WriteImage(image, path.FileName);
+        });
+        menu.Items.Add(new Separator());
+        var size = PinAction("还原大小", () => Resize(originalWidth / width));
+        var opacity = PinAction("不透明度", () => {});
+        foreach (int percent in new[] { 100, 90, 75, 50, 25 })
+            opacity.Items.Add(Item($"{percent}%", () => pin.Opacity = percent / 100.0));
+        var lockItem = PinAction("锁定位置", () => locked = !locked);
+        menu.Opened += (_, _) =>
+        {
+            lockItem.Header = locked ? "✓  已锁定 · 点击解锁" : "锁定位置";
+            size.Header = $"还原大小   {width / originalWidth:P0}";
+            opacity.Header = $"不透明度   {pin.Opacity:P0}";
+        };
+        PinAction("鼠标穿透", () => SuspendPin(hide: false));
+        PinAction("隐藏贴图", () => SuspendPin(hide: true));
+        menu.Items.Add(new Separator());
+        PinAction("关闭贴图", pin.Close);
         pin.ContextMenu = menu;
         void EditPin()
         {

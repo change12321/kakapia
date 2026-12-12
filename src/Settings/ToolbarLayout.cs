@@ -51,6 +51,10 @@ internal static class ToolbarLayout
         new("polylineCapture", "折线截图", 0xe72d, true, 2),
         new("freeCapture", "自由截图", 0xe70f, true, 2),
         new("markProject", "可编辑项目", 0xe8a5, true, 3),
+        new("saveAs", "另存为", 0xe792, true, 3),
+        new("copyImage", "复制为图片", 0xe8c8, true, 3),
+        new("regionOptions", "选区设置", 0xe713, true, 3),
+        new("clearMarks", "清空标注", 0xe74d, true, 1),
         new("more", "更多", 0xe65c, false, 2),
         new("copy", "复制", 0xe607, false, 3),
         new("save", "保存", 0xe61d, false, 3),
@@ -62,7 +66,7 @@ internal static class ToolbarLayout
     private static readonly string[] MainSlots =
         ["rect", "pen", "arrow", "text", "undo", "delete", "pin", "recognize", "translate", "copy", "save", "more", "cancel"];
     private static readonly string[] MoreSlots =
-        ["freeCapture", "record", "scroll", "lastRegion", "qr", "table", "mosaic"];
+        ["freeCapture", "record", "scroll", "lastRegion", "qr", "table", "mosaic", "saveAs", "copyImage", "regionOptions", "clearMarks"];
     private static readonly string[] AvailableSlots =
         ["multiCapture", "circleCapture", "polygonCapture", "polylineCapture", "editMaterial", "markProject",
          "cutStrip", "redact", "spotlight", "delay", "trimVideo", "colorPicker", "redo", "eraser", "number", "pinOptions"];

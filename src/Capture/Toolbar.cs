@@ -377,6 +377,10 @@ internal sealed partial class CaptureWindow
             SelectTool(Tool.Pen);
             return;
         }
+        slots["saveAs"] = () => IconButton(Mdl2, 0xe792, "另存为", "另存为  Ctrl+Shift+S", SaveAs);
+        slots["copyImage"] = () => IconButton(Mdl2, 0xe8c8, "复制为图片", "复制为图片", Copy);
+        slots["regionOptions"] = RegionButton;
+        slots["clearMarks"] = () => IconButton(Mdl2, 0xe74d, "清空标注", "清空所有标注", ClearMarks);
         slots["multiCapture"] = () => IconButton(Mdl2, 0xe8fd, "多区域", "多区域截图", () => OpenShapeCapture(ShapeMode.Multiple));
         slots["circleCapture"] = () => IconButton(Mdl2, 0xea3a, "圆形截图", "圆形截图", () => OpenShapeCapture(ShapeMode.Circle));
         slots["polygonCapture"] = () => IconButton(Mdl2, 0xe80a, "多边形", "多边形截图", () => OpenShapeCapture(ShapeMode.Polygon));
@@ -396,7 +400,7 @@ internal sealed partial class CaptureWindow
         slots["table"] = () => IconButton(Mdl2, 0xe80a, "表格", "识别选区中的表格", () => Recognize("表格识别"));
         slots["colorPicker"] = () => IconButton(Mdl2, 0xef3c, "取色器", "点击截图像素，复制 HEX 色值", BeginColorPick);
         slots["qr"] = () => IconButton(Mdl2, 0xed14, "二维码", "识别选区中的二维码或条形码", () => Recognize("二维码识别"));
-        slots["translate"] = () => IconButton(Icons, 0xe6ba, "翻译", "图片翻译  Ctrl+Shift+T", () => Run(() => Recognize("图片翻译")));
+        slots["translate"] = () => IconButton(Icons, 0xe6ba, "翻译", "翻译 / 恢复原文  Ctrl+Shift+T", () => Run(() => Recognize("图片翻译")));
         slots["copy"] = () =>
             {
                 var copy = IconButton(Icons, 0xe607, "复制", "复制到剪贴板  Enter", Copy);
@@ -1096,6 +1100,7 @@ internal sealed partial class CaptureWindow
         };
         foreach (var slot in ToolbarLayout.Order.Where(slot => ToolbarLayout.IsInMore(slot.Id) && slots.ContainsKey(slot.Id)))
         {
+            if (slot.Id == "regionOptions") { menu.Items.Add(RegionOptions(button)); continue; }
             var element = slots[slot.Id]();
             var toolButton = element as Button ?? (element as Panel)?.Children.OfType<Button>().FirstOrDefault();
             if (toolButton == null)
@@ -1104,28 +1109,40 @@ internal sealed partial class CaptureWindow
             menu.Opened += (_, _) => entry.IsEnabled = toolButton.IsEnabled;
             menu.Items.Add(entry);
         }
-        if (menu.Items.Count > 0)
-            menu.Items.Add(new Separator());
-        if (!recording && !annotationOnly)
+        if (recording || annotationOnly)
+            menu.Items.Add(Item("全部清除标注", () => Run(ClearMarks)));
+        button.Click += (_, _) => menu.IsOpen = true;
+        return button;
+    }
+
+    private MenuItem RegionOptions(Button button)
+    {
+        var selectionOptions = new MenuItem { Header = "选区设置", Style = Theme("CaptureMenuItem") };
+        selectionOptions.Items.Add(Item("圆角…", () => Tune(button, "圆角", rounding, 0, 120, value => rounding = value)));
+        var aspect = Item("锁定宽高比", () =>
         {
-            menu.Items.Add(Item("另存为…  Ctrl+Shift+S", () => Run(SaveAs)));
-            menu.Items.Add(Item("复制为图片", () => Run(Copy)));
-            var selectionOptions = new MenuItem { Header = "选区设置", Style = Theme("CaptureMenuItem") };
-            selectionOptions.Items.Add(Item("圆角…", () => Tune(button, "圆角", rounding, 0, 120, value => rounding = value)));
-            var aspect = Item("锁定宽高比", () =>
-            {
-                ratio = ratio > 0 ? 0 : selection.Width / selection.Height;
-                Refresh();
-            });
-            menu.Opened += (_, _) => aspect.Header = ratio > 0 ? "解除宽高比锁定" : "锁定宽高比";
-            selectionOptions.Items.Add(aspect);
-            selectionOptions.Items.Add(Item("阴影…", () => Tune(button, "阴影宽度", shadow, 0, 50, value => { shadow = value; border = 0; })));
-            selectionOptions.Items.Add(Item("边框…", () => Tune(button, "边框宽度", border, 0, 50, value => { border = value; shadow = 0; })));
-            selectionOptions.Items.Add(Item("清除边框和阴影", () => { border = shadow = 0; Refresh(); }));
-            selectionOptions.Items.Add(Item("刷新截图  F5", ReloadCapture));
-            menu.Items.Add(selectionOptions);
-        }
-        menu.Items.Add(Item("全部清除标注", () => Run(ClearMarks)));
+            ratio = ratio > 0 ? 0 : selection.Width / selection.Height;
+            Refresh();
+        });
+        selectionOptions.SubmenuOpened += (_, _) => aspect.Header = ratio > 0 ? "解除宽高比锁定" : "锁定宽高比";
+        selectionOptions.Items.Add(aspect);
+        selectionOptions.Items.Add(Item("阴影…", () => Tune(button, "阴影宽度", shadow, 0, 50, value => { shadow = value; border = 0; })));
+        selectionOptions.Items.Add(Item("边框…", () => Tune(button, "边框宽度", border, 0, 50, value => { border = value; shadow = 0; })));
+        selectionOptions.Items.Add(Item("清除边框和阴影", () => { border = shadow = 0; Refresh(); }));
+        selectionOptions.Items.Add(Item("刷新截图  F5", ReloadCapture));
+        return selectionOptions;
+    }
+
+    private Button RegionButton()
+    {
+        var button = IconButton(Mdl2, 0xe713, "选区设置", "圆角、比例、阴影、边框与刷新", null);
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Custom,
+            CustomPopupPlacementCallback = PlaceMoreMenu, Style = Theme("CaptureMenu") };
+        var options = RegionOptions(button);
+        var items = options.Items.Cast<MenuItem>().ToArray();
+        options.Items.Clear();
+        foreach (var item in items) menu.Items.Add(item);
+        menu.Opened += (_, _) => items[1].Header = ratio > 0 ? "解除宽高比锁定" : "锁定宽高比";
         button.Click += (_, _) => menu.IsOpen = true;
         return button;
     }

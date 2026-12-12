@@ -21,7 +21,7 @@ internal static class WeChatOcrEngine
     private static WeChatOcr.ImageOcr? engine;
     private static string? lastError;
     private static long lastOperation;
-    private const int IdleMilliseconds = 20_000;
+    private const int IdleMilliseconds = 8_000;
     private static readonly Timer idleTimer = new(_ => ReleaseIfIdle(), null, Timeout.Infinite, Timeout.Infinite);
 
     private static void ReleaseIfIdle()

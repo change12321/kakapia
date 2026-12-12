@@ -22,7 +22,7 @@ internal static class PaddleEngine
     private static RapidOcr? engine;
     private static long lastOperation;
     private static readonly Timer idleTimer = new(_ => ReleaseIfIdle(), null, Timeout.Infinite, Timeout.Infinite);
-    private const int IdleMilliseconds = 20_000;
+    private const int IdleMilliseconds = 8_000;
 
     private static void ReleaseIfIdle()
     {

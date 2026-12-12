@@ -296,12 +296,12 @@ public partial class App : Application
             if (!string.Equals(original, translated, StringComparison.Ordinal))
                 await SelectedText.PasteAsync(target, original, translated);
         }
-        catch (SelectedText.FocusChangedException ex)
+        catch (SelectedText.FocusChangedException)
         {
             if (action == TranslationAction.Replace)
                 ShowTranslationNotice("已取消替换，原窗口或输入焦点已改变。");
             else
-                ShowTranslationNotice(ex.Message);
+                ShowTranslationWindow().PromptForSelection();
         }
         catch (Exception ex)
         {
@@ -367,29 +367,29 @@ public partial class App : Application
 
     internal TranslationWindow ShowTranslationWindow(bool activate = true)
     {
-        bool aboveCard = activate && Windows.OfType<Window>().Any(w => w.IsActive && w.Topmost && w is not TranslationWindow);
-        var window = new TranslationWindow(this, aboveCard) { ShowActivated = activate };
-        window.Loaded += PositionTranslationWindow;
+        var source = SelectedText.Foreground().Window;
+        var window = new TranslationWindow(this) { ShowActivated = activate };
+        window.Loaded += (_, _) => PositionTranslationWindow(window, source);
         window.Show();
+        if (activate) window.BringForward();
         return window;
     }
 
-    private void PositionTranslationWindow(object sender, RoutedEventArgs e)
+    private void PositionTranslationWindow(TranslationWindow window, IntPtr source)
     {
-        var window = (TranslationWindow)sender;
-        window.Loaded -= PositionTranslationWindow;
         var open = Windows.OfType<TranslationWindow>()
             .Where(other => other != window && other.IsVisible && other.WindowState != WindowState.Minimized).ToArray();
-        if (open.Length == 0) return;
-        var screen = Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
+        var screen = (source != IntPtr.Zero ? Forms.Screen.FromHandle(source) : Forms.Screen.FromPoint(Forms.Cursor.Position)).WorkingArea;
         var corner = window.PointFromScreen(new Point(screen.Left, screen.Top));
         var end = window.PointFromScreen(new Point(screen.Right, screen.Bottom));
+        double centerX = (corner.X + end.X - window.ActualWidth) / 2;
+        double centerY = (corner.Y + end.Y - window.ActualHeight) / 2;
         double left = window.Left, top = window.Top;
         for (int step = 0; step <= open.Length; step++)
         {
             double offset = (step % 2 == 0 ? -1 : 1) * ((step + 1) / 2) * 30;
-            double x = Math.Clamp(offset, corner.X, Math.Max(corner.X, end.X - window.ActualWidth));
-            double y = Math.Clamp(offset, corner.Y, Math.Max(corner.Y, end.Y - window.ActualHeight));
+            double x = Math.Clamp(centerX + offset, corner.X, Math.Max(corner.X, end.X - window.ActualWidth));
+            double y = Math.Clamp(centerY + offset, corner.Y, Math.Max(corner.Y, end.Y - window.ActualHeight));
             if (open.Any(other => Math.Abs(other.Left - left - x) < 10 && Math.Abs(other.Top - top - y) < 10))
                 continue;
             window.Left = left + x;
@@ -462,6 +462,8 @@ public partial class App : Application
             throw;
         }
         Settings = proposed;
+        if (original.WordLookup != proposed.WordLookup)
+            foreach (var window in Windows.OfType<TranslationWindow>().ToArray()) window.SyncLookup();
         if (hostedIdleTimer != null && (hotkeyChanged || proposed.TranslationHotkeys != original.TranslationHotkeys
             || !proposed.OpenDashboard || proposed.OpenDashboard != original.OpenDashboard))
             WriteHostedBindings();

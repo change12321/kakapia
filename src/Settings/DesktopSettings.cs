@@ -41,6 +41,7 @@ internal sealed record DesktopSettings
     public int VirtualKey { get; init; } = 0x41;
     public Dictionary<TranslationAction, HotkeyBinding> TranslationHotkeys { get; init; } = [];
     public List<string>? TextTranslationServices { get; init; }
+    public bool WordLookup { get; init; }
     public string? ReplaceTranslationService { get; init; }
     /// <summary>替换翻译用的目标语种；空串表示跟随默认 TargetLanguage。</summary>
     public string ReplaceTargetLanguage { get; init; } = "";

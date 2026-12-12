@@ -25,9 +25,10 @@ internal static class SelectedText
     {
         var target = Foreground();
         await WaitForKeysAsync();
-        // During window transitions Windows may briefly report no foreground HWND.
+        // Allow a transient popup to close, but never copy from a different application.
         var current = Foreground();
-        for (int i = 0; i < 8 && current.Window == IntPtr.Zero; i++)
+        for (int i = 0; i < 12 && (current.Window == IntPtr.Zero ||
+             target.Window != IntPtr.Zero && current.Window != target.Window); i++)
         {
             await Task.Delay(20);
             current = Foreground();
@@ -35,10 +36,14 @@ internal static class SelectedText
         if (target.Window == IntPtr.Zero) target = current;
         if (target.Process == Environment.ProcessId && current.Window == target.Window)
         {
-            string? selected = System.Windows.Input.Keyboard.FocusedElement switch
+            var window = System.Windows.Interop.HwndSource.FromHwnd(current.Window)?.RootVisual as Window;
+            if (window == null) throw new FocusChangedException();
+            var focused = System.Windows.Input.FocusManager.GetFocusedElement(window)
+                ?? System.Windows.Input.Keyboard.FocusedElement;
+            string? selected = focused switch
             {
-                System.Windows.Controls.TextBox box => box.SelectedText,
-                System.Windows.Controls.RichTextBox rich => rich.Selection.Text,
+                System.Windows.Controls.TextBox box when Window.GetWindow(box) == window => box.SelectedText,
+                System.Windows.Controls.RichTextBox rich when Window.GetWindow(rich) == window => rich.Selection.Text,
                 _ => null
             };
             if (!string.IsNullOrWhiteSpace(selected)) return (selected, null);
@@ -65,7 +70,7 @@ internal static class SelectedText
             uint changed = GetClipboardSequenceNumber();
             if (changed == baseline)
             {
-                RequireTarget(target, strictFocus);
+                if (strictFocus) RequireTarget(target);
                 continue;
             }
             IntPtr owner = GetClipboardOwner();
@@ -75,6 +80,12 @@ internal static class SelectedText
 
             try
             {
+                // Wait briefly for the source window to regain focus after a copy popup.
+                if (!strictFocus && writer == target.Process)
+                {
+                    for (int retry = 0; retry < 10 && Foreground().Window != target.Window; retry++)
+                        await Task.Delay(20);
+                }
                 RequireTarget(target, strictFocus);
                 string text = Clipboard.ContainsText() ? Clipboard.GetText() : "";
                 if (GetClipboardSequenceNumber() != changed)

@@ -98,7 +98,7 @@ internal sealed partial class CaptureWindow
                 frame = DesktopFrame.Take();
                 desktopImage.Source = frame.Image;
                 windowTargets = WindowTargets.Read(frame.Bounds);
-                translatedOverlay = null;
+                translatedOverlay = cachedTranslation = null;
                 translatedOverlayStatus = null;
             }
         }
