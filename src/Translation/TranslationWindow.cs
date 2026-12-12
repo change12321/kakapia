@@ -789,12 +789,6 @@ internal sealed class TranslationWindow : Window
     }
     // ---------- 翻译流程 ----------
 
-    internal void PromptForSelection(string? reason = null)
-    {
-        status.Text = reason ?? "未读取到选区，请粘贴要翻译的文字或重新选择。";
-        input.Focus();
-    }
-
     internal void TranslateSelection(string value, SelectedText.Target? target)
     {
         Cancel();

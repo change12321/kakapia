@@ -74,16 +74,25 @@ internal static class SelectedText
     private static string? ReadAccessibleSelection(Target target)
     {
         var element = System.Windows.Automation.AutomationElement.FocusedElement;
-        if (element == null || element.Current.IsPassword || element.Current.ProcessId != target.Process ||
-            !element.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var pattern))
-            return null;
-
+        if (element == null || element.Current.IsPassword) return null;
+        // Browsers often put focus on a child link while the document owns the selection.
         var walker = System.Windows.Automation.TreeWalker.RawViewWalker;
-        for (var node = element; node != null; node = walker.GetParent(node))
+        string? selected = null;
+        int depth = 0;
+        for (var node = element; node != null && depth++ < 32; node = walker.GetParent(node))
         {
-            if (new IntPtr(node.Current.NativeWindowHandle) != target.Window) continue;
-            var selection = ((System.Windows.Automation.TextPattern)pattern).GetSelection();
-            return selection.Length == 1 ? selection[0].GetText(-1) : null;
+            if (node.Current.IsPassword) return null;
+            if (selected == null && node.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var pattern))
+            {
+                var ranges = ((System.Windows.Automation.TextPattern)pattern).GetSelection();
+                if (ranges.Length == 1)
+                {
+                    var value = ranges[0].GetText(-1);
+                    if (!string.IsNullOrWhiteSpace(value)) selected = value;
+                }
+            }
+            if (new IntPtr(node.Current.NativeWindowHandle) == target.Window)
+                return node.Current.ProcessId == target.Process ? selected : null;
         }
         return null;
     }
@@ -106,13 +115,18 @@ internal static class SelectedText
         RequireTarget(target, strictFocus);
         uint baseline = GetClipboardSequenceNumber();
         SendChord('C');
-        for (int i = 0; i < 25; i++)
+        for (int i = 0; i < (strictFocus ? 25 : 50); i++)
         {
-            await Task.Delay(24);
+            await Task.Delay(i < 5 ? 12 : 25);
             uint changed = GetClipboardSequenceNumber();
             if (changed == baseline)
             {
                 if (strictFocus) RequireTarget(target);
+                else if (i == 23)
+                {
+                    RequireTarget(target, true);
+                    if (GetClipboardSequenceNumber() == baseline) SendChord((char)0x2D); // Ctrl+Insert
+                }
                 continue;
             }
             IntPtr owner = GetClipboardOwner();
@@ -129,9 +143,23 @@ internal static class SelectedText
                         await Task.Delay(20);
                 }
                 RequireTarget(target, strictFocus);
-                string text = Clipboard.ContainsText() ? Clipboard.GetText() : "";
-                if (GetClipboardSequenceNumber() != changed)
-                    throw new InvalidOperationException("剪贴板内容已更新，已取消取词。");
+                string text = "";
+                for (int attempt = 0; attempt < 8; attempt++)
+                {
+                    if (GetClipboardOwner() != owner)
+                        throw new InvalidOperationException("剪贴板内容已更新，已取消取词。");
+                    uint before = GetClipboardSequenceNumber();
+                    try { text = Clipboard.GetText(); }
+                    catch (COMException) when (attempt < 7) { text = ""; }
+                    uint after = GetClipboardSequenceNumber();
+                    if (GetClipboardOwner() != owner || (after != changed && (strictFocus || writer != target.Process)))
+                        throw new InvalidOperationException("剪贴板内容已更新，已取消取词。");
+                    // Delayed rendering can advance the sequence while GetText is reading.
+                    changed = after;
+                    if (after == before && text.Length > 0) break;
+                    text = "";
+                    await Task.Delay(25);
+                }
                 RequireTarget(target, strictFocus);
                 if (string.IsNullOrWhiteSpace(text))
                     throw new InvalidOperationException("没有读到选中的文字。请先选择可复制的文本。");
@@ -186,7 +214,7 @@ internal static class SelectedText
 
     private static async Task WaitForKeysAsync()
     {
-        for (int i = 0; i < 25; i++)
+        for (int i = 0; i < 80; i++)
         {
             if ((GetAsyncKeyState(0x10) & 0x8000) == 0 && (GetAsyncKeyState(0x11) & 0x8000) == 0
                 && (GetAsyncKeyState(0x12) & 0x8000) == 0)
@@ -200,7 +228,8 @@ internal static class SelectedText
     {
         Input Key(ushort vk, uint flags = 0) =>
             new() { Type = 1, Data = new InputData { Keyboard = new KeyboardInput { Key = vk, Flags = flags } } };
-        Input[] inputs = [Key(0x11), Key(key), Key(key, 2), Key(0x11, 2)];
+        uint extended = key == 0x2D ? 1u : 0u;
+        Input[] inputs = [Key(0x11), Key(key, extended), Key(key, extended | 2), Key(0x11, 2)];
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length)
             throw new InvalidOperationException("目标应用没有接收键盘操作。");
     }

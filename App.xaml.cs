@@ -303,12 +303,12 @@ public partial class App : Application
             if (action == TranslationAction.Replace)
                 ShowTranslationNotice("已取消替换，原窗口或输入焦点已改变。");
             else
-                ShowTranslationWindow(display: display).PromptForSelection();
+                ShowTranslationNotice("未读取到选中文字，请保持原窗口在前台再试。");
         }
         catch (Exception ex)
         {
             if (action == TranslationAction.Selection)
-                ShowTranslationWindow(display: display).PromptForSelection(ex.Message);
+                ShowTranslationNotice(ex.Message);
             else
                 MessageBox.Show(ex.Message, "kakapia · " + title);
         }
@@ -396,9 +396,42 @@ public partial class App : Application
         if (!SetWindowPos(handle, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height, noActivateOrZOrder))
             window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (selection != null) window.TranslateSelection(selection, target);
+        if (activate)
+        {
+            var previous = SelectedText.Foreground().Window;
+            bool activated = false;
+            window.Activated += MarkActivated;
+            window.ContentRendered += AfterFirstFrame;
+            void MarkActivated(object? sender, EventArgs args) => activated |= SelectedText.Foreground().Window == handle;
+            void AfterFirstFrame(object? sender, EventArgs args)
+            {
+                window.ContentRendered -= AfterFirstFrame;
+                window.Activated -= MarkActivated;
+                // Do not pull focus back if the user has already switched applications.
+                if (!activated && window.IsVisible && SelectedText.Foreground().Window == previous)
+                    RaiseTranslationWindow(handle);
+            }
+        }
         window.Show();
-        if (activate && !window.IsActive) window.Activate();
+        if (activate && SelectedText.Foreground().Window != handle)
+            SetForegroundWindow(handle);
         return window;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    private static void RaiseTranslationWindow(IntPtr handle)
+    {
+        const uint keepBounds = 0x0001 | 0x0002 | 0x0200; // NOSIZE | NOMOVE | NOOWNERZORDER
+        SetWindowPos(handle, IntPtr.Zero, 0, 0, 0, 0, keepBounds);
+        if (SetForegroundWindow(handle) || SelectedText.Foreground().Window == handle) return;
+
+        // After a simulated copy Windows may deny keyboard focus. Raise the window
+        // once, returning it immediately to the ordinary window band.
+        const uint noActivate = keepBounds | 0x0010;
+        if (SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, noActivate))
+            SetWindowPos(handle, new IntPtr(-2), 0, 0, 0, 0, noActivate);
     }
 
     internal static System.Drawing.Rectangle TranslationBounds(System.Drawing.Rectangle area, double scale,
