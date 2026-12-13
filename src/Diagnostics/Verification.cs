@@ -313,6 +313,7 @@ internal sealed partial class CaptureWindow
             finally { File.Delete(themeFixture); }
             log.AppendLine($"主题 {theme}：截图工具条跟随主题，已验证切换和配置读写");
             VerifyFirstRunDefaults(report, log);
+            VerifyMaintenance(log);
             if (new DesktopSettings().Shortcut != "Ctrl+Alt+A")
                 throw new InvalidOperationException("默认截图热键错误。");
             var home = new Dashboard((App)Application.Current) { ShowActivated = false };
@@ -466,6 +467,7 @@ internal sealed partial class CaptureWindow
                     throw new InvalidOperationException("翻译窗口跨屏定位异常");
             }
             log.AppendLine("翻译窗口定位：左、右、上方副屏与四档缩放模拟通过");
+            home.VerifySearchCache(log);
             var workspace = appForTest.ShowTranslationWindow(false);
             workspace.UpdateLayout();
             var secondWorkspace = appForTest.ShowTranslationWindow(false);
@@ -474,6 +476,8 @@ internal sealed partial class CaptureWindow
                 throw new InvalidOperationException("翻译窗口无法共存");
             if (workspace.Topmost || secondWorkspace.Topmost) throw new InvalidOperationException("翻译窗口不应置顶");
             secondWorkspace.PreviewResults(("第二个窗口", 0.1));
+            secondWorkspace.VerifyResultInvalidation();
+            log.AppendLine("回译服务与方向、模拟异常恢复、原文改动清除旧译文通过");
             secondWorkspace.Close();
             if (!workspace.IsVisible) throw new InvalidOperationException("关闭影响了其他翻译窗口");
             log.AppendLine("翻译多窗口：同时显示、独立关闭通过");
@@ -515,7 +519,7 @@ internal sealed partial class CaptureWindow
             // wco_data 属第三方组件、可以不随包分发；缺了就跳过这段，与运行时回退 PaddleOCR 的行为保持一致。
             if (!WeChatOcrEngine.Installed)
             {
-                log.AppendLine("微信 OCR：跳过（未随包，缺 wco_data；运行时会回退内置 PaddleOCR）");
+                log.AppendLine("微信 OCR：[未测试] 跳过（未随包，缺 wco_data；运行时会回退内置 PaddleOCR）");
             }
             else
             {
@@ -527,6 +531,14 @@ internal sealed partial class CaptureWindow
                     throw new InvalidOperationException("微信 OCR 返回的行坐标不合法。");
                 log.AppendLine($"微信 OCR：{wxWatch.ElapsedMilliseconds} ms，{wx.Lines.Count} 行，{wx.Text.Replace('\n', ' ')}");
             }
+            var joined = JoinStrips([new CroppedBitmap(image, new Int32Rect(0, 0, 480, 70)),
+                new CroppedBitmap(image, new Int32Rect(0, 70, 480, 70))], 480, 140);
+            var expectedStrip = new FormatConvertedBitmap(image, PixelFormats.Bgr32, null, 0);
+            byte[] sampleSource = new byte[480 * 140 * 4], sampleJoined = new byte[sampleSource.Length];
+            expectedStrip.CopyPixels(sampleSource, 480 * 4, 0);
+            joined.CopyPixels(sampleJoined, 480 * 4, 0);
+            if (!sampleSource.AsSpan().SequenceEqual(sampleJoined)) throw new InvalidOperationException("长截图合成像素有误");
+            log.AppendLine("长截图直接合成：逐像素比对通过");
             var cut = CutRows(image, 20, 50);
             if (cut.PixelHeight != image.PixelHeight - 30 || cut.PixelWidth != image.PixelWidth
                 || ReadColorHex(cut, 20, 21) != ReadColorHex(image, 20, 51)
@@ -630,13 +642,14 @@ internal sealed partial class CaptureWindow
                 VisionApiBase = "http://127.0.0.1:1234/v1"
             };
             var (visionBase, visionKey) = RemoteServices.VisionEndpoint(splitVision);
-            if (visionBase != "http://127.0.0.1:1234/v1" || visionKey != "text-key")
-                throw new InvalidOperationException("视觉模型的独立接口没有生效（或密钥没有回落到文本密钥）。");
-            var sharedVision = RemoteServices.VisionEndpoint(splitVision with { VisionApiBase = "" });
-            if (sharedVision.Base != "https://text.example/v1")
-                throw new InvalidOperationException("视觉接口留空时没有沿用文本接口。");
-
-
+            if (visionBase != splitVision.VisionApiBase || visionKey.Length != 0 ||
+                RemoteServices.VisionEndpoint(splitVision with { VisionApiBase = "https://text.example/other" }).Key != "" ||
+                RemoteServices.VisionEndpoint(splitVision with { VisionApiKey = "vision-key" }).Key != "vision-key" ||
+                RemoteServices.VisionEndpoint(splitVision with { VisionApiBase = "https://text.example/v1/" }).Key != "text-key" ||
+                RemoteServices.VisionEndpoint(splitVision with { VisionApiBase = "" }) != (splitVision.ApiBase, "text-key") ||
+                RemoteServices.OcrRequirement(splitVision with { Ocr = OcrBackend.Vision, VisionModel = "local" }) != "")
+                throw new InvalidOperationException("视觉接口地址或密钥隔离检查失败。");
+            log.AppendLine("视觉密钥隔离通过：不同地址、同域不同路径、本地免密、独立密钥及共用地址");
 
             // 图标字体换成 Tabler Icons（MIT）后，码位来自 IconGlyph 的映射表。
             // 漏配一个就会在界面上画成方框，所以这里逐个核对工具条与五个翻译入口用到的字形。
@@ -983,6 +996,8 @@ internal sealed partial class CaptureWindow
                 window.busy = null;
                 window.Refresh();
             }
+            File.WriteAllText(report, log.ToString());
+            bool recordingFailed = false;
             try
             {
                 var displays = ScreenRecorderLib.Recorder.GetDisplays();
@@ -995,16 +1010,18 @@ internal sealed partial class CaptureWindow
                 {
                     VerifyRecording();
                     log.AppendLine("MP4 录制：文件已生成，首尾裁剪副本时长缩短");
-                    VerifyMicrophone(log);
+                    if (argv.Contains("--verify-microphone")) VerifyMicrophone(log);
+                    else log.AppendLine("麦克风：[未测试] 需显式传入 --verify-microphone");
                 }
                 catch (Exception ex)
                 {
-                    // 录屏在这台机器上可能没有编码器；浮窗出图不因为这个掉队
+                    recordingFailed = true;
                     log.AppendLine("MP4 检查失败：" + ex);
                 }
             }
             catch (Exception ex)
             {
+                recordingFailed = true;
                 log.AppendLine("录屏组件错误：" + ex.Message);
             }
             {
@@ -1187,6 +1204,7 @@ internal sealed partial class CaptureWindow
             log.AppendLine("浮窗卡片渲染通过");
             }
             window.Close();
+            if (recordingFailed) throw new InvalidOperationException("录屏自检未通过，详见上方记录。");
             File.WriteAllText(report, log.ToString());
             return 0;
         }
@@ -1414,6 +1432,30 @@ internal sealed partial class CaptureWindow
     private static string VerifyParallelTranslation()
     {
         const string head = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":";
+        var backup = StartFakeApi(head + "\"backup\"}}]}");
+        var failed = StartFakeApi(500, "{}", "{}");
+        var retrySettings = new DesktopSettings
+        {
+            Translator = TranslateBackend.OpenAI, ApiBase = $"http://127.0.0.1:{failed.Port}/v1", ChatModel = "test",
+            FallbackService = "profile:Secondary",
+            ApiProfiles = [new("Secondary", $"http://127.0.0.1:{backup.Port}/v1", ChatModel:"backup")]
+        };
+        try
+        {
+            var shared = new Lazy<Task<string>>(() => RemoteServices.TranslateSelectedAsync(
+                TranslationChoices.Available(retrySettings).Single(x => x.Id == retrySettings.FallbackService)
+                    .Apply(retrySettings) with { FallbackService = null }, "test"));
+            var retried = Task.Run(() => Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+                RemoteServices.TranslateSelectedAsync(retrySettings, "test", sharedFallback: shared))))
+                .WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
+            if (retried.Any(x => x != "backup") || backup.Payloads.Count != 1 || failed.Payloads.Count != 2)
+                throw new InvalidOperationException("并行备用翻译未合并");
+        }
+        finally
+        {
+            backup.Listener.Stop();
+            failed.Listener.Stop();
+        }
         var first = StartFakeApi(head + "\"one\"}}]}");
         var second = StartFakeApi(head + "\"two\"}}]}");
         try
@@ -1459,7 +1501,7 @@ internal sealed partial class CaptureWindow
             using var request = System.Text.Json.JsonDocument.Parse(first.Payloads.Single());
             if (request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()?.Contains("原文语言为法语") != true)
                 throw new InvalidOperationException("请求未应用显式源语种。");
-            return "并行翻译：双模拟方案独立返回，源语种、独立服务选择和自定义热键通过";
+            return "两项失败共用一次备用翻译通过；并行翻译：双模拟方案独立返回，源语种、独立服务选择和自定义热键通过";
         }
         finally
         {
@@ -1840,7 +1882,7 @@ internal sealed partial class CaptureWindow
         var screen = System.Windows.Forms.Screen.PrimaryScreen ?? throw new InvalidOperationException("缺少主显示器。");
         var area = new System.Drawing.Rectangle(screen.Bounds.Left + 650, screen.Bounds.Top + 280, 320, 240);
         if (!screen.Bounds.Contains(area))
-            return;
+            throw new InvalidOperationException("当前屏幕无法容纳录制测试区域。");
         var path = Path.Combine(Path.GetTempPath(), $"capture-test-{Guid.NewGuid():N}.mp4");
         var trimmed = Path.ChangeExtension(path, ".trimmed.mp4");
         try
@@ -1850,7 +1892,7 @@ internal sealed partial class CaptureWindow
             recorder.OnRecordingComplete += (_, _) => result.TrySetResult(null);
             recorder.OnRecordingFailed += (_, e) => result.TrySetResult(e.Error);
             recorder.Record(path);
-            System.Threading.Thread.Sleep(450);
+            System.Threading.Thread.Sleep(1500);
             if (!result.Task.IsCompleted)
                 recorder.Stop();
             if (!result.Task.Wait(TimeSpan.FromSeconds(5)))
@@ -1984,7 +2026,9 @@ public partial class App
             dashboard = home;
             try
             {
+                var openWatch = System.Diagnostics.Stopwatch.StartNew();
                 await BeginCaptureAsync(CaptureMode.Standard);
+                log.AppendLine($"主界面进入截图耗时 {openWatch.ElapsedMilliseconds} ms");
                 if (capture is null || !home.IsVisible || home.WindowState != WindowState.Minimized)
                     throw new InvalidOperationException("截图期间主窗口没有保持最小化可恢复状态。");
                 capture.Close();
@@ -2021,6 +2065,22 @@ public partial class App
 
 internal partial class Dashboard
 {
+    internal void VerifySearchCache(StringBuilder log)
+    {
+        var stamp = DateTime.UtcNow;
+        for (int i = 0; i < 2048; i++) RememberText("probe-" + i, 1, stamp, "text");
+        CachedText("probe-0", 1, stamp);
+        RememberText("extra", 1, stamp, "text");
+        if (CachedText("probe-0", 1, stamp) == null || CachedText("probe-1", 1, stamp) != null ||
+            CachedText("extra", 2, stamp) != null || CachedText("extra", 1, stamp) != null)
+            throw new InvalidOperationException("素材库缓存淘汰或更新异常");
+        RememberText("large", 1, stamp, new string('x', CharacterBudget));
+        if (libraryText.Count != 1 || cachedCharacters != CharacterBudget)
+            throw new InvalidOperationException("素材库缓存超限");
+        CachedText("large", 2, stamp);
+        log.AppendLine("素材库 OCR 缓存：按访问淘汰、文件变更失效和字符上限通过");
+    }
+
     internal void VerifyLibrarySort(StringBuilder log)
     {
         SortLibrary(LibrarySort.Name);

@@ -209,7 +209,7 @@ internal sealed partial class CaptureWindow
                 if (format == "GIF")
                     RecordGif(area, null);
                 else
-                    RecordVideo(area, audio, microphone);
+                    RecordVideo(area, audio, microphone, format == "FMP4");
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "录屏失败"); }
         });
@@ -227,8 +227,51 @@ internal sealed partial class CaptureWindow
         mp4.HorizontalAlignment = HorizontalAlignment.Left;
         gif.HorizontalAlignment = HorizontalAlignment.Left;
         mp4.Margin = new Thickness(0, 0, 7, 0);
+        var app = (App)Application.Current;
+        var settings = app.Settings;
+        int fps = ValidFps(settings.RecordingFps);
+        int mbps = ValidBitrate(settings.RecordingMbps);
+        var hardware = CardToggle("优先硬件编码（可用时）", settings.HardwareVideo);
+        var parameters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0,0,0,5) };
+        var rate = CardAction("");
+        var quality = CardAction("");
+        rate.ToolTip = "点击切换目标帧率：15 / 24 / 30 / 60";
+        quality.ToolTip = "点击切换目标码率：4 / 8 / 16 / 32 Mbps。实际码率随画面变化。";
+        parameters.Children.Add(rate);
+        parameters.Children.Add(quality);
+        rate.Click += (_, _) => { fps = fps switch { 15 => 24, 24 => 30, 30 => 60, _ => 15 }; rate.Content = $"目标 {fps} FPS"; card.Status.Text = $"{area.Width} × {area.Height} 像素 · 目标 {fps} FPS · {mbps} Mbps"; };
+        quality.Click += (_, _) => { mbps = mbps switch { 4 => 8, 8 => 16, 16 => 32, _ => 4 }; quality.Content = $"{mbps} Mbps"; card.Status.Text = $"{area.Width} × {area.Height} 像素 · 目标 {fps} FPS · {mbps} Mbps"; };
         var sound = CardToggle("录制系统声音", false);
         var microphone = CardToggle("录制麦克风", false);
+        var resilient = CardToggle("防中断 MP4（实验）", false);
+        resilient.ToolTip = "分段写入，意外中断后可在设置 → 关于恢复。部分播放器可能无法精确跳转或裁剪。";
+        var timing = new StackPanel { Margin = new Thickness(0, 3, 0, 5) };
+        var amount = new TextBlock { Foreground = FloatInk, VerticalAlignment = VerticalAlignment.Center };
+        var adjustment = new Slider { Minimum = -500, Maximum = 500, SmallChange = 1, LargeChange = 10,
+            TickFrequency = 1, IsSnapToTickEnabled = true, Width = 170, Value = Math.Clamp(settings.AudioOffsetMs, -500, 500) };
+        var reset = CardAction("归零", () => adjustment.Value = 0);
+        var line = new StackPanel { Orientation = Orientation.Horizontal };
+        line.Children.Add(adjustment);
+        line.Children.Add(reset);
+        timing.Children.Add(amount);
+        timing.Children.Add(line);
+        var help = new TextBlock { Foreground = FloatInk, FontSize = 11, TextWrapping = TextWrapping.Wrap, Width = 264 };
+        timing.Children.Add(help);
+        void RefreshTiming()
+        {
+            bool enabled = microphone.IsChecked == true || sound.IsChecked == true;
+            timing.Visibility = format == "MP4" && enabled ? Visibility.Visible : Visibility.Collapsed;
+            line.Visibility = resilient.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+            amount.Text = resilient.IsChecked == true ? "防中断模式不应用声音偏移" : $"声音偏移  {adjustment.Value:+0;-0;0} ms";
+            help.Text = resilient.IsChecked == true ? "先导出普通 MP4，再调整声音。" :
+                "声音慢往左，声音快往右。混音一起调整。非零时额外保存同步副本。";
+        }
+        adjustment.ValueChanged += (_, _) => RefreshTiming();
+        foreach (var toggle in new[] { microphone, sound, resilient })
+        {
+            toggle.Checked += (_, _) => RefreshTiming();
+            toggle.Unchecked += (_, _) => RefreshTiming();
+        }
         var countdown = CardToggle("录制前倒计时 3 秒", false);
         var clicks = CardToggle("鼠标点击高亮", false);
         var keys = CardToggle("快捷键回显", false);
@@ -237,28 +280,42 @@ internal sealed partial class CaptureWindow
         choice.Children.Add(mp4);
         choice.Children.Add(gif);
         card.Body.Children.Add(choice);
+        card.Body.Children.Add(parameters);
+        card.Body.Children.Add(hardware);
         card.Body.Children.Add(sound);
         card.Body.Children.Add(microphone);
+        card.Body.Children.Add(resilient);
+        card.Body.Children.Add(timing);
         card.Body.Children.Add(countdown);
         card.Body.Children.Add(clicks);
         card.Body.Children.Add(keys);
         card.Actions.Children.Add(CardAction("取消", () => card.Window.Close()));
         card.Actions.Children.Add(CardAction("开始录制", () =>
         {
+            int offset = timing.Visibility == Visibility.Visible && resilient.IsChecked != true ? (int)adjustment.Value : settings.AudioOffsetMs;
+            if (format == "MP4" && (offset != settings.AudioOffsetMs || fps != settings.RecordingFps || mbps != settings.RecordingMbps || hardware.IsChecked != settings.HardwareVideo))
+            {
+                try { app.UpdateSettings(app.Settings with { RecordingFps = fps, RecordingMbps = mbps, AudioOffsetMs = offset, HardwareVideo = hardware.IsChecked == true }, false); }
+                catch (Exception ex) { card.Status.Text = ex.Message; return; }
+            }
             showRecordingClicks = clicks.IsChecked == true;
             showRecordingKeys = keys.IsChecked == true;
-            start(format, sound.IsChecked == true, microphone.IsChecked == true, countdown.IsChecked == true ? 3 : 0);
+            start(format == "MP4" && resilient.IsChecked == true ? "FMP4" : format, sound.IsChecked == true, microphone.IsChecked == true, countdown.IsChecked == true ? 3 : 0);
         }, primary: true));
 
         void Pick(string value)
         {
             format = value;
+            RefreshTiming();
+            rate.Content = $"目标 {fps} FPS";
+            quality.Content = $"{mbps} Mbps";
+            parameters.Visibility = hardware.Visibility = value == "MP4" ? Visibility.Visible : Visibility.Collapsed;
             mp4.Style = Theme(value == "MP4" ? "FloatPrimary" : "FloatGhost");
             gif.Style = Theme(value == "GIF" ? "FloatPrimary" : "FloatGhost");
-            sound.IsEnabled = microphone.IsEnabled = value == "MP4";
+            resilient.IsEnabled = sound.IsEnabled = microphone.IsEnabled = value == "MP4";
             card.Status.Text = value == "GIF"
                 ? $"{area.Width} × {area.Height} 像素 · 最长边缩到 960，适合短片段"
-                : $"{area.Width} × {area.Height} 像素 · 30 帧 / 8 Mbps · 存到素材目录";
+                : $"{area.Width} × {area.Height} 像素 · 目标 {fps} FPS · {mbps} Mbps";
             card.Status.Visibility = Visibility.Visible;
         }
         mp4.Click += (_, _) => Pick("MP4");
@@ -267,7 +324,11 @@ internal sealed partial class CaptureWindow
         return card;
     }
 
-    private void RecordVideo(Drawing.Rectangle area, bool audio, bool microphone = false)
+    private static string RecordingTime(TimeSpan elapsed) => elapsed.TotalHours >= 1
+        ? $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}"
+        : $"{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+
+    private void RecordVideo(Drawing.Rectangle area, bool audio, bool microphone = false, bool fragmented = false)
     {
         // 跨屏时不再直接报错：裁到鼠标所在那块屏，能录多少录多少。
         var screen = Forms.Screen.FromRectangle(area);
@@ -276,17 +337,21 @@ internal sealed partial class CaptureWindow
             throw new InvalidOperationException("录屏选区太小（至少 32 × 32 像素）；跨屏时请缩到一块显示器内。");
         string folder = ((App)Application.Current).Settings.SaveDirectory;
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, $"录屏_{DateTime.Now:yyyyMMdd_HHmmss_fff}.mp4");
+        string prefix = fragmented ? "分段录屏" : "录屏";
+        var options = ((App)Application.Current).Settings;
+        string path = Path.Combine(folder, $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.mp4");
 
+        var pendingPath = fragmented ? Path.ChangeExtension(path, "recording.mp4") : path;
         Recorder recorder;
         bool audioUnavailable = false;
         try
         {
-            recorder = CreateRecorder(area, screen, audio, microphone);
+            recorder = CreateRecorder(area, screen, audio, microphone, fragmented, options);
         }
-        catch (Exception) when (audio || microphone)
+        catch (Exception ex) when (audio || microphone)
         {
-            recorder = CreateRecorder(area, screen, false);
+            if (MessageBox.Show($"音频初始化失败。{ex.Message}\n是否继续无声录制？", "录屏", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            recorder = CreateRecorder(area, screen, false, fragmented: fragmented, options: options);
             audioUnavailable = true;
         }
 
@@ -318,7 +383,7 @@ internal sealed partial class CaptureWindow
         timer.Tick += (_, _) =>
         {
             var elapsed = watch.Elapsed;
-            clock.Text = $"{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+            clock.Text = RecordingTime(elapsed);
         };
         timer.Start();
 
@@ -327,7 +392,7 @@ internal sealed partial class CaptureWindow
         bool paused = false;
         void Finish(string? error)
         {
-            Dispatcher.BeginInvoke(() =>
+            Dispatcher.BeginInvoke(async () =>
             {
                 if (completed)
                     return;
@@ -347,16 +412,44 @@ internal sealed partial class CaptureWindow
                     card.Actions.Children.Add(CardAction("关闭", () => card.Window.Close(), primary: true));
                     return;
                 }
+                if (fragmented)
+                {
+                    try { File.Move(pendingPath, path); }
+                    catch (IOException) { path = pendingPath; }
+                    catch (UnauthorizedAccessException) { path = pendingPath; }
+                }
+                string notice = "";
+                clock.Text = RecordingTime(watch.Elapsed);
+                if (!fragmented && (audio || microphone) && !audioUnavailable && options.AudioOffsetMs is >= -500 and <= 500 and not 0)
+                {
+                    using var work = ((App)Application.Current).KeepHostedWorker();
+                    card.Title.Text = "正在保存同步副本…";
+                    card.Actions.IsEnabled = false;
+                    try
+                    {
+                        var copy = Path.ChangeExtension(path, $"同步{options.AudioOffsetMs:+0;-0}ms.mp4");
+                        await Task.Run(() => AudioTiming.CreateCopy(path, copy, options.AudioOffsetMs));
+                        path = copy;
+                        notice = "原片已保留 · ";
+                    }
+                    catch (Exception ex)
+                    {
+                        notice = $"声音偏移未应用，原片已保留。{ex.Message}\n";
+                    }
+                    finally { card.Actions.IsEnabled = true; }
+                }
                 card.Title.Text = "录制完成";
-                long size = File.Exists(path) ? new FileInfo(path).Length : 0;
-                card.Status.Text = $"{Path.GetFileName(path)} · {FormatSize(size)} · {clock.Text}";
+                long size = 0;
+                try { size = new FileInfo(path).Length; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notice += "文件暂不可访问 · "; }
+                card.Status.Text = $"{notice}{Path.GetFileName(path)} · {FormatSize(size)} · {clock.Text}";
                 card.Status.Visibility = Visibility.Visible;
                 rec.Background = Solid(0x5f, 0xd0, 0x8a);
                 row.IsEnabled = true;
                 pauseButton.Visibility = Visibility.Collapsed;
                 stopButton.Visibility = Visibility.Collapsed;
                 card.Actions.Children.Clear();
-                card.Actions.Children.Add(CardAction("裁剪首尾…", () => OpenVideoTrim(card.Window, path)));
+                card.Actions.Children.Add(CardAction("裁剪 / 同步…", () => OpenVideoTrim(card.Window, path)));
                 card.Actions.Children.Add(CardAction("打开文件", () => Run(() => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }))));
                 card.Actions.Children.Add(CardAction("打开目录", () => Run(() => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }))));
                 card.Actions.Children.Add(CardAction("关闭", () => card.Window.Close(), primary: true));
@@ -408,21 +501,19 @@ internal sealed partial class CaptureWindow
         {
             tools = new RecordingTools(this, area, gif: false);
             tools.AttachControls(card, row, clock, pauseButton, stopButton);
-            recorder.Record(path);
+            recorder.Record(pendingPath);
             ShowCard(card, area, activate: false, preferBelow: true);
         }
-        catch (Exception ex)
+        catch
         {
             completed = true;
             timer.Stop();
             recorder.Dispose();
             outline.Close();
             tools?.Dispose();
-            Show();
-            ShowError("录屏失败", ex.Message);
-            return;
+            // The capture overlay was already closed when the setup card opened.
+            throw;
         }
-        Close();
     }
 
     private static string FormatSize(long bytes) => bytes >= 1048576
@@ -575,7 +666,10 @@ internal sealed partial class CaptureWindow
     /// 长截图时套在选区外面的标记框：只在选区外侧画，四边各留 6px，
     /// 所以抓屏时不会把这圈框拼进图里；窗口本身点击穿透，不影响操作页面。
     /// </summary>
-    private static Recorder CreateRecorder(Drawing.Rectangle area, Forms.Screen screen, bool audio = false, bool microphone = false)
+    private static int ValidFps(int value) => value is 15 or 24 or 30 or 60 ? value : 30;
+    private static int ValidBitrate(int value) => value is 4 or 8 or 16 or 32 ? value : 8;
+
+    private static Recorder CreateRecorder(Drawing.Rectangle area, Forms.Screen screen, bool audio = false, bool microphone = false, bool fragmented = false, DesktopSettings? options = null)
     {
         var match = Recorder.GetDisplays().FirstOrDefault(display => display.DeviceName == screen.DeviceName)
             ?? throw new InvalidOperationException("录屏组件无法识别当前显示器。");
@@ -608,8 +702,11 @@ internal sealed partial class CaptureWindow
             AudioOptions = audioOptions,
             VideoEncoderOptions = new VideoEncoderOptions
             {
-                Framerate = 30, Bitrate = 8_000_000, IsHardwareEncodingEnabled = false,
-                IsFixedFramerate = true, IsMp4FastStartEnabled = true
+                Encoder = new H264VideoEncoder { BitrateMode = H264BitrateControlMode.UnconstrainedVBR },
+                Framerate = ValidFps(options?.RecordingFps ?? 30), Bitrate = ValidBitrate(options?.RecordingMbps ?? 8) * 1_000_000,
+                IsHardwareEncodingEnabled = options?.HardwareVideo == true,
+                IsFixedFramerate = true, IsLowLatencyEnabled = true,
+                IsMp4FastStartEnabled = !fragmented, IsFragmentedMp4Enabled = fragmented
             },
             OutputOptions = new OutputOptions { RecorderMode = RecorderMode.Video }
         });
@@ -632,20 +729,8 @@ internal sealed partial class CaptureWindow
     }
 
     /// <summary>把长截图 / 录屏的关键节点记一行日志，出问题时有据可查。</summary>
-    private static void LogAction(string message)
-    {
-        try
-        {
-            string folder = UserData.Root;
-            Directory.CreateDirectory(folder);
-            File.AppendAllText(Path.Combine(folder, "actions.log"),
-                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {message}{Environment.NewLine}");
-        }
-        catch (Exception)
-        {
-            // 日志失败不能影响主流程。
-        }
-    }
+    private static void LogAction(string message) => DiagnosticsLog.Record(message);
+
     private async Task StartLongCaptureCore()
     {
         var area = ScreenSelection();
@@ -709,7 +794,8 @@ internal sealed partial class CaptureWindow
         body.Children.Add(previewFrame);
         body.Children.Add(meta);
         card.Body.Children.Add(body);
-        previewFrame.MouseLeftButtonUp += (_, _) => ShowLongPreview(Compose(), area);
+        BitmapSource? savedResult = null;
+        previewFrame.MouseLeftButtonUp += (_, _) => Run(() => ShowLongPreview(savedResult ?? Compose(), area));
 
         void UpdatePreview()
         {
@@ -793,6 +879,7 @@ internal sealed partial class CaptureWindow
                 try { mouse_event(0x0800, 0, 0, -360, UIntPtr.Zero); }
                 finally { watcher.Suppressed = false; }
                 await System.Threading.Tasks.Task.Delay(360);
+                if (!autoScroll || !card.Window.IsVisible) return;
                 idle = Append(manual: false) ? 0 : idle + 1;
                 if (idle >= 3)
                     PauseAuto("到底了：这个窗口已经滚不动。点「保存」收工；要接着截就自己往下滚，会自动接上。");
@@ -822,6 +909,7 @@ internal sealed partial class CaptureWindow
 
         bool Append(bool manual)
         {
+            if (screens.Count == 0 || !card.Window.IsVisible) return false;
             try
             {
                 var next = DesktopFrame.Read(area);
@@ -845,7 +933,7 @@ internal sealed partial class CaptureWindow
                 }
                 if ((long)(stitchedHeight + area.Height - overlap) * area.Width > 70_000_000)
                 {
-                    PauseAuto("已达到长度上限（约 70 MB 像素），先保存吧。");
+                    PauseAuto("已达到 7000 万像素上限，请先保存。");
                     return false;
                 }
                 var cropped = new CroppedBitmap(next, new Int32Rect(0, overlap, area.Width, area.Height - overlap));
@@ -880,41 +968,41 @@ internal sealed partial class CaptureWindow
             UpdatePreview();
         };
 
-        BitmapSource Compose()
-        {
-            var visual = new DrawingVisual();
-            using (var dc = visual.RenderOpen())
-            {
-                double y = 0;
-                foreach (var strip in strips)
-                {
-                    dc.DrawImage(strip, new Rect(0, y, strip.PixelWidth, strip.PixelHeight));
-                    y += strip.PixelHeight;
-                }
-            }
-            var result = new RenderTargetBitmap(area.Width, Math.Max(1, stitchedHeight), 96, 96, PixelFormats.Pbgra32);
-            result.Render(visual);
-            result.Freeze();
-            return result;
-        }
+        BitmapSource Compose() => JoinStrips(strips, area.Width, stitchedHeight);
 
         var copyButton = CardAction("复制", () =>
         {
             wheelTimer.Stop();
-            Clipboard.SetImage(Compose());
-            card.Window.Close();
+            scrollTimer.Stop();
+            autoScroll = false;
+            autoButton.Content = "自动滚动";
+            try
+            {
+                Clipboard.SetImage(Compose());
+                card.Window.Close();
+            }
+            catch (Exception ex) { PauseAuto("复制失败：" + ex.Message); }
         });
         var saveButton = CardAction("保存", () =>
         {
             wheelTimer.Stop();
-            var image = Compose();
+            scrollTimer.Stop();
+            autoScroll = false;
+            autoButton.Content = "自动滚动";
             string folder = ((App)Application.Current).Settings.SaveDirectory;
             try
             {
+                var image = Compose();
                 Directory.CreateDirectory(folder);
                 string extension = ((App)Application.Current).Settings.ImageFormat;
                 string path = Path.Combine(folder, $"长截图_{DateTime.Now:yyyyMMdd_HHmmss}.{extension}");
                 WriteImage(image, path);
+                savedResult = image;
+                // The saved result is final. Do not retain every source frame or keep appending.
+                watcher.Dispose();
+                strips.Clear();
+                screens.Clear();
+                autoButton.IsEnabled = stepButton.IsEnabled = undoButton.IsEnabled = false;
                 card.Status.Text = "已保存 " + Path.GetFileName(path);
                 card.Status.Visibility = Visibility.Visible;
                 card.Actions.Children.Clear();
@@ -928,7 +1016,7 @@ internal sealed partial class CaptureWindow
                 }));
                 card.Actions.Children.Add(CardAction("关闭", () => card.Window.Close(), primary: true));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex)
             {
                 card.Status.Text = "保存失败：" + ex.Message;
                 card.Status.Visibility = Visibility.Visible;
@@ -951,6 +1039,7 @@ internal sealed partial class CaptureWindow
         };
         card.Window.Closed += (_, _) =>
         {
+            autoScroll = false;
             wheelTimer.Stop();
             scrollTimer.Stop();
             watcher.Dispose();
@@ -1017,6 +1106,35 @@ internal sealed partial class CaptureWindow
     }
 
     private sealed record OverlapSamples(int Height, int Columns, byte[] Pixels);
+
+    // Copy directly into the final bitmap. No intermediate drawing scene or GPU surface.
+    private static BitmapSource JoinStrips(IReadOnlyList<BitmapSource> strips, int width, int height)
+    {
+        if (width < 1 || height < 1 || (long)width * height > 70_000_000)
+            throw new InvalidOperationException("长截图超出尺寸限制。");
+        var canvas = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
+        int y = 0;
+        canvas.Lock();
+        try
+        {
+            foreach (var strip in strips)
+            {
+                if (strip.PixelWidth != width || strip.PixelHeight > height - y)
+                    throw new InvalidOperationException("长截图分片大小不匹配。");
+                var source = strip.Format == PixelFormats.Bgr32 ? strip
+                    : new FormatConvertedBitmap(strip, PixelFormats.Bgr32, null, 0);
+                int stride = canvas.BackBufferStride;
+                source.CopyPixels(new Int32Rect(0, 0, width, source.PixelHeight),
+                    IntPtr.Add(canvas.BackBuffer, checked(stride * y)), checked(stride * source.PixelHeight), stride);
+                y += source.PixelHeight;
+            }
+            if (y != height) throw new InvalidOperationException("长截图分片不完整。");
+            canvas.AddDirtyRect(new Int32Rect(0, 0, width, height));
+        }
+        finally { canvas.Unlock(); }
+        canvas.Freeze();
+        return canvas;
+    }
 
     private static OverlapSamples SampleOverlap(BitmapSource image)
     {

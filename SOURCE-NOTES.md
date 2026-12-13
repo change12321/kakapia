@@ -1,4 +1,4 @@
-# 源码说明 · kakapia 1.0.7
+# 源码说明 · kakapia 1.1.0
 
 这份包是可编译的完整源码（不含构建产物 bin/obj，也不含 wco_data 二进制）。
 
@@ -26,7 +26,7 @@ dotnet build   kakapia.csproj -c Release
 
 ```powershell
 powershell -File scripts\Package.ps1 -Verify          # 出便携包并跑 39 项自检
-.\bin\Release\net11.0-windows\win-x64\kakapia.exe --verify 报告.txt
+.\bin\Release\net11.0-windows10.0.19041.0\win-x64\kakapia.exe --verify 报告.txt # 如需测试麦克风，追加 --verify-microphone
 .\kakapia.exe --displays 显示器.txt                    # 多屏诊断
 .\kakapia.exe --longtest 长截图.txt                    # 长截图链路体检
 ```

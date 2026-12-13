@@ -29,11 +29,14 @@ internal sealed partial class CaptureWindow
             var inputFile = await StorageFile.GetFileFromPathAsync(source);
             var clip = await MediaClip.CreateFromFileAsync(inputFile);
             var duration = clip.OriginalDuration.TotalSeconds;
-            var card = CreateCard("裁剪录屏", $"总时长 {duration:F3} 秒。输入要保留的开始和结束时间。");
+            var card = CreateCard("裁剪与音画同步", $"总时长 {duration:F3} 秒。输入要保留的开始和结束时间。");
             card.Window.Owner = owner;
             card.Window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             var start = AddTime("开始（秒）", 0);
             var end = AddTime("结束（秒）", duration);
+            var offset = AddTime("声音偏移（毫秒）", 0);
+            offset.Text = "0";
+            card.Body.Children.Add(new TextBlock { Text = "声音慢填负数，声音快填正数（−500 至 +500）\n系统音和麦克风已混合，将一起移动。", Foreground = FloatInk });
             card.Actions.Children.Add(TrimAction("取消", card.Window.Close));
             card.Actions.Children.Add(TrimAction("另存副本…", async () =>
             {
@@ -43,7 +46,17 @@ internal sealed partial class CaptureWindow
                     card.Status.Text = "请输入有效时间，且开始必须早于结束。";
                     return;
                 }
-                var output = ExportDialog("MP4 视频|*.mp4", Path.GetFileNameWithoutExtension(source) + "_裁剪.mp4");
+                if (!int.TryParse(offset.Text, out int ms) || ms is < -500 or > 500)
+                {
+                    card.Status.Text = "请输入 −500 到 500 之间的整数毫秒。";
+                    return;
+                }
+                if (ms != 0 && (from != 0 || Math.Abs(to - duration) >= .001))
+                {
+                    card.Status.Text = "请先将偏移设为 0 并裁剪，再打开裁剪副本调整声音。";
+                    return;
+                }
+                var output = ExportDialog("MP4 视频|*.mp4", Path.GetFileNameWithoutExtension(source) + (ms == 0 ? "_裁剪.mp4" : "_同步.mp4"));
                 if (output.ShowDialog(card.Window) != true) return;
                 if (string.Equals(Path.GetFullPath(output.FileName), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
                 {
@@ -55,7 +68,7 @@ internal sealed partial class CaptureWindow
                 {
                     card.Actions.IsEnabled = false;
                     card.Status.Text = "正在导出…";
-                    await RenderTrimmedVideo(inputFile, output.FileName, from, Math.Min(to, duration));
+                    await RenderTrimmedVideo(inputFile, output.FileName, from, Math.Min(to, duration), ms);
                     if (card.Window.IsVisible) card.Window.Close();
                 }
                 catch (Exception ex)
@@ -92,13 +105,31 @@ internal sealed partial class CaptureWindow
         (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value)
             || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) && double.IsFinite(value);
 
-    private static async Task RenderTrimmedVideo(StorageFile input, string output, double start, double end)
+    private static async Task RenderTrimmedVideo(StorageFile input, string output, double start, double end, int offsetMs = 0)
     {
         var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(output)!);
         var pending = await folder.CreateFileAsync($"kakapia-{Guid.NewGuid():N}.mp4", CreationCollisionOption.FailIfExists);
         try
         {
             var profile = await MediaEncodingProfile.CreateFromFileAsync(input);
+            if (offsetMs != 0)
+            {
+                if (offsetMs is < -500 or > 500 || Math.Abs(offsetMs) >= (end - start) * 1000)
+                    throw new InvalidOperationException("声音偏移超出范围或超过片段时长。");
+                if (profile.Audio == null) throw new InvalidOperationException("该视频没有音轨。");
+                var duration = (await MediaClip.CreateFromFileAsync(input)).OriginalDuration.TotalSeconds;
+                if (start == 0 && Math.Abs(duration - end) < .001)
+                {
+                    await Task.Run(() =>
+                    {
+                        File.Copy(input.Path, pending.Path, true);
+                        AudioTiming.ShiftCopy(pending.Path, offsetMs);
+                    });
+                    File.Move(pending.Path, output, overwrite: true);
+                    return;
+                }
+                throw new InvalidOperationException("请分开执行裁剪和声音偏移。");
+            }
             var transcoder = new MediaTranscoder
             {
                 TrimStartTime = TimeSpan.FromSeconds(start), TrimStopTime = TimeSpan.FromSeconds(end),

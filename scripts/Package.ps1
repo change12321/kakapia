@@ -2,7 +2,9 @@
 param(
     [string]$OutputRoot,
     [switch]$Verify,
+    [switch]$VerifyMicrophone,
     [switch]$Lite,
+    [switch]$FrameworkDependent,
     [string]$Zig = "zig",
     [string]$WeChatData,
     # Ship only the portable build. The source archive is for publishing the repo,
@@ -27,6 +29,8 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') {
 
 $name = "kakapia-$version"
 if ($Lite) { $name += '-lite' }
+if ($FrameworkDependent) { $name += '-desktop11' }
+$selfContained = (!$FrameworkDependent).ToString().ToLowerInvariant()
 $sourceName = "$name-source"
 $portableName = "$name-win-x64"
 $files = @("$portableName", "$portableName.zip", "$name-SHA256.txt")
@@ -97,9 +101,9 @@ try {
     $toZip = Join-Path $artifacts "$portableName.zip"
     Push-Location -LiteralPath $checkedSource
     try {
-        dotnet restore kakapia.csproj --locked-mode -r win-x64 -p:SelfContained=true
+        dotnet restore kakapia.csproj --locked-mode -r win-x64 -p:SelfContained=$selfContained
         if ($LASTEXITCODE -ne 0) { throw 'Locked restore failed.' }
-        dotnet publish kakapia.csproj -c Release -r win-x64 --self-contained true --no-restore --disable-build-servers -p:UseSharedCompilation=false -p:DebugType=none -p:DebugSymbols=false -o $portable
+        dotnet publish kakapia.csproj -c Release -r win-x64 --self-contained $selfContained --no-restore --disable-build-servers -p:UseSharedCompilation=false -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=none -p:DebugSymbols=false -o $portable
         if ($LASTEXITCODE -ne 0) { throw 'Portable build failed.' }
         & (Join-Path $checkedSource 'scripts/Build-Tray.ps1') -Portable $portable -Zig $Zig
         # Ship without debug symbols or dev artifacts: the pdb carries a line-mapped source index
@@ -122,7 +126,7 @@ try {
     }
 
     foreach ($language in @('zh-Hans', 'zh-Hant')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $portable "$language/PresentationFramework.resources.dll"))) {
+        if (!$FrameworkDependent -and -not (Test-Path -LiteralPath (Join-Path $portable "$language/PresentationFramework.resources.dll"))) {
             throw "Missing desktop runtime resources for $language."
         }
     }
@@ -131,6 +135,12 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $checkedSource 'LICENSE') -Destination $portable
 
+    & (Join-Path $checkedSource 'scripts/Package-Notices.ps1') -Portable $portable
+    if ($WeChatData) {
+        foreach ($required in 'WeChatOCR.exe', 'mmmojo_64.dll') {
+            if (!(Test-Path -LiteralPath (Join-Path $portable "wco_data/$required"))) { throw "Missing $required" }
+        }
+    }
     $exe = Join-Path $portable 'kakapia.exe'
     $worker = Join-Path $portable 'kakapia-worker.exe'
     if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne $version -or
@@ -143,11 +153,17 @@ try {
         New-Item -ItemType Directory -Path $checkDir | Out-Null
         $combined = foreach ($theme in @('dark', 'light')) {
             $report = Join-Path $checkDir "$theme.txt"
+            $arguments = @('--verify', ('"{0}"' -f $report), '--theme', $theme)
+            if ($VerifyMicrophone) { $arguments += '--verify-microphone' }
             $check = Start-Process -FilePath $exe -WorkingDirectory $portable -WindowStyle Hidden -PassThru -Wait `
-                -ArgumentList @('--verify', ('"{0}"' -f $report), '--theme', $theme)
+                -ArgumentList $arguments
             if ($check.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $report -PathType Leaf)) {
                 if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report | Write-Host }
                 throw "Self-check for $theme failed with exit code $($check.ExitCode)."
+            }
+            if (($WeChatData -or (Test-Path -LiteralPath (Join-Path $portable 'wco_data'))) -and
+                !(Select-String -LiteralPath $report -Pattern '^微信 OCR：\d+ ms.*CAPTURE' -Quiet -Encoding utf8)) {
+                throw "WeChat OCR did not pass verification ($theme)."
             }
             "=== $theme ==="
             Get-Content -LiteralPath $report

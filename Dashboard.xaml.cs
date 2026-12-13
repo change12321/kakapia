@@ -59,6 +59,7 @@ internal partial class Dashboard : Window
         InitializeComponent();
         SyncTheme(Theme.Mode);
         BuildTranslationActions();
+        FirstSteps.IsExpanded = !app.Settings.GuideCompleted;
         // 版本号从程序集读，别再手写在 XAML 里忘了改。
         string version = typeof(Dashboard).Assembly.GetName().Version is { } number
             ? $"{number.Major}.{number.Minor}.{Math.Max(number.Build, 0)}"
@@ -73,6 +74,7 @@ internal partial class Dashboard : Window
                 RefreshRegularStatus();
         };
         Loaded += (_, _) => FitToScreen();
+        ContentRendered += (_, _) => { _ = FindPendingVideo(); if (app.Settings.CheckForUpdates && updateInfo.Length == 0) _ = CheckVersionAsync(true); };
         Closed += (_, _) => ReleaseLibrary();
     }
 
@@ -191,16 +193,27 @@ internal partial class Dashboard : Window
         return button;
     }
 
+    private void FinishGuide(object sender, RoutedEventArgs e) => Safely(() =>
+    {
+        app.UpdateSettings(app.Settings with { GuideCompleted = true }, notifyDashboard: false);
+        FirstSteps.IsExpanded = false;
+    });
+
     private void RefreshTranslationHotkeys()
     {
+        var conflicts = TranslationActions.Where(x => app.Settings.TranslationHotkey(x.Action).Enabled && !app.TranslationHotkeyReady(x.Action))
+            .Select(x => x.Label + " " + app.Settings.TranslationHotkey(x.Action).Label).ToList();
+        if (app.Settings.VirtualKey != 0 && !app.HotkeyReady) conflicts.Add("截图 " + app.Settings.Shortcut);
+        KeyConflicts.Visibility = conflicts.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        KeyConflicts.Text = "热键不可用，可能已被占用。请在设置中修改：" + string.Join("、", conflicts);
         foreach (var (action, _, _, _) in TranslationActions)
         {
             var binding = app.Settings.TranslationHotkey(action);
             bool active = app.TranslationHotkeyReady(action);
-            translationTileKeys[action].Text = binding.Enabled ? binding.Label : "";
-            translationTileKeys[action].ToolTip = binding.Enabled && !active ? "快捷键未注册" : null;
+            translationTileKeys[action].Text = binding.Enabled ? binding.Label + (active ? "" : " ⚠") : "";
+            translationTileKeys[action].ToolTip = binding.Enabled && !active ? "热键注册失败，可能已被占用。请在设置 → 常规中更换组合键。" : null;
             if (!hotkeyEditors.TryGetValue(action, out var editor)) continue;
-            editor.Content = editingTranslationHotkey == action ? "按下新快捷键…" : binding.Label;
+            editor.Content = editingTranslationHotkey == action ? "按下新快捷键…" : binding.Label + (binding.Enabled && !active ? " ⚠" : "");
             editor.ToolTip = binding.Enabled && !active ? "未注册，点击修改或重试" : "点击修改";
         }
     }
@@ -273,6 +286,7 @@ internal partial class Dashboard : Window
         QualitySlider.IsEnabled = settings.ImageFormat != "png";
         QualityLabel.Opacity = settings.ImageFormat == "png" ? .5 : 1;
         KeepClipboardToggle.IsChecked = settings.KeepClipboard;
+        SettingsElement<CheckBox>("SearchIndexToggle").IsChecked = settings.KeepSearchIndex;
         ClipKeepSlider.IsEnabled = settings.KeepClipboard;
         ClipKeepBox.IsEnabled = settings.KeepClipboard;
         SyncClipKeep(settings.ClipboardKeep, save: false);
@@ -586,6 +600,20 @@ internal partial class Dashboard : Window
         }
 
         AddSelector("替换翻译服务", true);
+        var fallback = ServicePicker();
+        fallback.ItemsSource = new[] { new TranslationChoice("", "关闭备用服务", settings.Translator) }.Concat(choices);
+        fallback.SelectedValuePath = nameof(TranslationChoice.Id);
+        fallback.SelectedValue = settings.FallbackService ?? "";
+        fallback.SelectionChanged += (_, _) =>
+        {
+            if (fallback.SelectedItem is TranslationChoice chosen)
+                Safely(() => app.UpdateSettings(app.Settings with { FallbackService = chosen.Id }, false));
+        };
+        var backupRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0,7,0,0) };
+        backupRow.Children.Add(new TextBlock { Text = "失败时改用", Foreground = Muted, Width = 80, VerticalAlignment = VerticalAlignment.Center });
+        backupRow.Children.Add(fallback);
+        TranslationServicesHost.Children.Add(backupRow);
+        TranslationServicesHost.Children.Add(new TextBlock { Text = "开启后，翻译失败会将原文发送给备用服务重试一次。取消请求不会重试。", TextWrapping = TextWrapping.Wrap, Foreground = Muted, Margin = new Thickness(0,5,0,0) });
         var source = ServicePicker();
         source.ItemsSource = TranslationLanguages.Sources;
         source.SelectedItem = TranslationLanguages.NormalizeSource(settings.SourceLanguage);
@@ -1072,6 +1100,7 @@ internal partial class Dashboard : Window
             PageApi.Visibility = tab == "Api" ? Visibility.Visible : Visibility.Collapsed;
             PageToolbar.Visibility = tab == "Toolbar" ? Visibility.Visible : Visibility.Collapsed;
             PageAbout.Visibility = tab == "About" ? Visibility.Visible : Visibility.Collapsed;
+            if (tab == "About") RefreshMaintenance();
             if (page == Page.Settings) RefreshStatus();
             SettingsScroll.ScrollToTop();
         }
@@ -1465,12 +1494,15 @@ internal partial class Dashboard : Window
         else if (libraryViewKey == null) LibraryCount.Text = "正在加载素材…";
         bool descending = libraryDescending;
         string directory = app.Settings.SaveDirectory;
+        bool persist = !temp && query.Length != 0 && app.Settings.KeepSearchIndex;
         await Dispatcher.Yield(DispatcherPriority.Background);
         var files = await Task.Run(() =>
         {
             bool Superseded() => version != System.Threading.Volatile.Read(ref libraryLoadVersion);
             if (Superseded()) return Array.Empty<FileInfo>();
             var source = temp ? ClipboardHistory.Files() : Files(directory);
+            if (persist) RestoreSearchIndex(directory);
+            int generation = System.Threading.Volatile.Read(ref indexGeneration);
             var filtered = source.Where(file => temp || (category switch
             {
                 FileFilter.Image => file.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".kakapia",
@@ -1492,6 +1524,7 @@ internal partial class Dashboard : Window
             };
             var stable = ordered.ThenBy(file => file.FullName, StringComparer.OrdinalIgnoreCase);
             var sorted = stable.ToArray();
+            if (persist && !Superseded()) SaveSearchIndex(directory, source, generation != indexGeneration);
             if (descending) Array.Reverse(sorted);
             return sorted;
         });
@@ -1554,10 +1587,21 @@ internal partial class Dashboard : Window
         LibraryEmpty.Visibility = Visibility.Collapsed;
         foreach (var batch in visible.Chunk(8))
         {
-            var thumbnails = await Task.Run(() => batch.Select(Preview).ToArray());
+            var thumbnails = await Task.Run(() =>
+            {
+                var images = new ImageBrush?[batch.Length];
+                for (int i = 0; i < batch.Length; i++)
+                {
+                    if (renderVersion != System.Threading.Volatile.Read(ref libraryRenderVersion)) break;
+                    images[i] = Preview(batch[i]);
+                }
+                return images;
+            });
             if (renderVersion != libraryRenderVersion || page != Page.Library) return;
             for (int i = 0; i < batch.Length; i++)
                 LibraryGrid.Children.Add(Card(batch[i], thumbnails[i], temp));
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (renderVersion != libraryRenderVersion) return;
         }
     }
 
@@ -1936,6 +1980,11 @@ internal partial class Dashboard : Window
     /// <summary>把当前文本框的内容写回各自激活的方案；两栏共用一个方案时以文本那栏为准。</summary>
     private List<ApiProfile> MergeCurrent(List<ApiProfile> profiles, DesktopSettings settings)
     {
+        // The form auto-saves on blur. Do not silently attach an existing secret to a new server.
+        if (ChangedEndpoint(settings.ApiBase, ApiBaseBox.Text) && ApiKeyBox.Password == settings.ApiKey)
+            ApiKeyBox.Clear();
+        if (ChangedEndpoint(settings.VisionApiBase, VisionBaseBox.Text) && VisionKeyBox.Password == settings.VisionApiKey)
+            VisionKeyBox.Clear();
         int text = profiles.FindIndex(profile => profile.Name == settings.ActiveProfile);
         if (text >= 0)
             profiles[text] = profiles[text] with
@@ -1954,6 +2003,9 @@ internal partial class Dashboard : Window
             };
         return profiles;
     }
+
+    internal static bool ChangedEndpoint(string previous, string current) =>
+        !string.Equals(previous.Trim().TrimEnd('/'), current.Trim().TrimEnd('/'), StringComparison.Ordinal);
 
     private void RenderProfiles(DesktopSettings settings)
     {
@@ -2106,7 +2158,8 @@ internal partial class Dashboard : Window
         var next = app.Settings with
         {
             ApiProfiles = profiles, ActiveProfile = name,
-            ApiBase = "", ApiKey = "", ChatModel = "", VisionModel = ""
+            ApiBase = "", ApiKey = "", ChatModel = "",
+            VisionModel = app.Settings.ActiveVisionProfile.Length > 0 ? app.Settings.VisionModel : ""
         };
         if (!Safely(() => app.UpdateSettings(next, notifyDashboard: false)))
             return;
@@ -2158,7 +2211,8 @@ internal partial class Dashboard : Window
         var next = TranslationChoices.ChangeProfileReference(app.Settings, name, typed) with
         {
             ApiProfiles = profiles,
-            ActiveProfile = app.Settings.ActiveProfile == name ? typed : app.Settings.ActiveProfile
+            ActiveProfile = app.Settings.ActiveProfile == name ? typed : app.Settings.ActiveProfile,
+            ActiveVisionProfile = app.Settings.ActiveVisionProfile == name ? typed : app.Settings.ActiveVisionProfile
         };
         if (!Safely(() => app.UpdateSettings(next, notifyDashboard: false)))
             return;
@@ -2186,6 +2240,7 @@ internal partial class Dashboard : Window
         if (profiles.Count <= 1 || !profiles.Any(profile => profile.Name == name))
             return;
         bool wasActive = app.Settings.ActiveProfile == name;
+        bool wasVision = app.Settings.ActiveVisionProfile == name;
         profiles.RemoveAll(profile => profile.Name == name);
         var first = profiles[0];
         var next = TranslationChoices.ChangeProfileReference(app.Settings, name, null) with
@@ -2194,11 +2249,14 @@ internal partial class Dashboard : Window
             ApiBase = wasActive ? first.Base : app.Settings.ApiBase,
             ApiKey = wasActive ? first.Key : app.Settings.ApiKey,
             ChatModel = wasActive ? first.ChatModel : app.Settings.ChatModel,
-            VisionModel = wasActive ? first.VisionModel : app.Settings.VisionModel
+            ActiveVisionProfile = wasVision ? "" : app.Settings.ActiveVisionProfile,
+            VisionApiBase = wasVision ? "" : app.Settings.VisionApiBase,
+            VisionApiKey = wasVision ? "" : app.Settings.VisionApiKey,
+            VisionModel = wasVision ? "" : app.Settings.VisionModel
         };
         if (!Safely(() => app.UpdateSettings(next, notifyDashboard: false)))
             return;
-        if (wasActive)
+        if (wasActive || wasVision)
             ApplyApiFields(next);
         RenderProfiles(next);
         UpdateServiceState(next);
@@ -2272,7 +2330,9 @@ internal partial class Dashboard : Window
         if (!Safely(() => app.UpdateSettings(next, notifyDashboard: false)))
             return;
         ApiStatus.Foreground = Muted;
-        ApiStatus.Text = "配置已保存在本机，上面的状态会跟着更新。";
+        bool cleared = settings.ApiKey.Length > 0 && next.ApiKey.Length == 0 && ChangedEndpoint(settings.ApiBase, next.ApiBase)
+            || settings.VisionApiKey.Length > 0 && next.VisionApiKey.Length == 0 && ChangedEndpoint(settings.VisionApiBase, next.VisionApiBase);
+        ApiStatus.Text = cleared ? "地址已更改，旧密钥已清除。如需密钥，请重新填写。" : "配置已保存在本机。";
         UpdateServiceState(next);
     }
 

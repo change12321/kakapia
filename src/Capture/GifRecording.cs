@@ -126,7 +126,7 @@ internal sealed partial class CaptureWindow
                 encoding = null;
                 if (finished)
                     return;
-                clock.Text = $"{watch.Elapsed.Minutes:00}:{watch.Elapsed.Seconds:00}";
+                clock.Text = RecordingTime(watch.Elapsed);
                 counter.Text = $"第 {gif.FrameCount} 帧 · 上限 {frameLimit} 帧";
                 if (gif.FrameCount >= frameLimit)
                 {

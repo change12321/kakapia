@@ -381,14 +381,14 @@ internal sealed partial class CaptureWindow
 
     private static string DecodeCode(BitmapSource bitmap)
     {
-        var bgra = new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
-        var pixels = new byte[checked(bgra.PixelWidth * bgra.PixelHeight * 4)];
-        bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
+        var gray = new FormatConvertedBitmap(bitmap, PixelFormats.Gray8, null, 0);
+        var pixels = new byte[checked(gray.PixelWidth * gray.PixelHeight)];
+        gray.CopyPixels(pixels, gray.PixelWidth, 0);
         var reader = new BarcodeReaderGeneric { AutoRotate = true };
         reader.Options.TryHarder = true;
         reader.Options.TryInverted = true;
-        return reader.Decode(new RGBLuminanceSource(pixels, bgra.PixelWidth, bgra.PixelHeight,
-            RGBLuminanceSource.BitmapFormat.BGRA32))?.Text
+        return reader.Decode(new RGBLuminanceSource(pixels, gray.PixelWidth, gray.PixelHeight,
+            RGBLuminanceSource.BitmapFormat.Gray8))?.Text
             ?? throw new InvalidOperationException("未找到可读的二维码或条形码。");
     }
 

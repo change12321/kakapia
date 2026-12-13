@@ -50,45 +50,76 @@ internal static class SelectedText
             throw new FocusChangedException();
         }
         RequireTarget(target, false);
-        // Read the actual selection before trying a synthetic copy. Bound slow providers.
-        if (System.Threading.Interlocked.CompareExchange(ref reading, 1, 0) == 0)
-        {
-            var read = Task.Run(() =>
-            {
-                try { return ReadAccessibleSelection(target); }
-                catch (Exception) { return null; }
-                finally { System.Threading.Interlocked.Exchange(ref reading, 0); }
-            });
-            if (await Task.WhenAny(read, Task.Delay(280)) == read && await read is string text
-                && !string.IsNullOrWhiteSpace(text))
-            {
-                RequireTarget(target, false);
-                return (text, target);
-            }
-        }
+        var text = await InspectAsync(target, readText: true);
+        RequireTarget(target, true);
+        if (!string.IsNullOrWhiteSpace(text)) return (text, target);
         return (await CopyAfterReleaseAsync(target, strictFocus: false), target);
     }
 
-    private static int reading;
+    // A slow provider must not block every later request. Bound outstanding native calls.
+    private static readonly System.Threading.SemaphoreSlim inspections = new(2, 2);
 
-    private static string? ReadAccessibleSelection(Target target)
+    private sealed class ProtectedInputException()
+        : InvalidOperationException("密码框不支持划词或替换翻译。");
+
+    private static async Task<string?> InspectAsync(Target target, bool readText)
+    {
+        RequireTarget(target, true);
+        if (!inspections.Wait(0))
+            throw new InvalidOperationException("仍在检查原窗口，请稍后重试。");
+        using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(1200));
+        var stop = timeout.Token;
+        var read = Task.Run(() =>
+        {
+            try { return ReadAccessibleSelection(target, readText, stop); }
+            catch (ProtectedInputException) { throw; }
+            catch (Exception ex) when (ex is COMException or System.Windows.Automation.ElementNotAvailableException)
+            {
+                throw new InvalidOperationException("无法确认输入框状态，请重新选择文字。", ex);
+            }
+            finally { inspections.Release(); }
+        });
+        try { return await read.WaitAsync(stop); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            _ = read.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+            throw new InvalidOperationException("原应用响应超时，未执行复制，请重试。");
+        }
+    }
+
+    private static string? ReadAccessibleSelection(Target target, bool readText, System.Threading.CancellationToken stop)
     {
         var element = System.Windows.Automation.AutomationElement.FocusedElement;
-        if (element == null || element.Current.IsPassword) return null;
+        if (element == null) throw new FocusChangedException();
         // Browsers often put focus on a child link while the document owns the selection.
         var walker = System.Windows.Automation.TreeWalker.RawViewWalker;
         string? selected = null;
         int depth = 0;
         for (var node = element; node != null && depth++ < 32; node = walker.GetParent(node))
         {
-            if (node.Current.IsPassword) return null;
-            if (selected == null && node.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var pattern))
+            stop.ThrowIfCancellationRequested();
+            if (node.Current.IsPassword) throw new ProtectedInputException();
+            if (readText && selected == null && node.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var pattern))
             {
-                var ranges = ((System.Windows.Automation.TextPattern)pattern).GetSelection();
-                if (ranges.Length == 1)
+                try
                 {
-                    var value = ranges[0].GetText(-1);
-                    if (!string.IsNullOrWhiteSpace(value)) selected = value;
+                    var ranges = ((System.Windows.Automation.TextPattern)pattern).GetSelection();
+                    if (ranges.Length is > 0 and <= 32)
+                    {
+                        var parts = new System.Collections.Generic.List<string>();
+                        foreach (var range in ranges)
+                        {
+                            stop.ThrowIfCancellationRequested();
+                            var value = range.GetText(-1);
+                            if (!string.IsNullOrWhiteSpace(value)) parts.Add(value);
+                        }
+                        if (parts.Count > 0) selected = string.Join(Environment.NewLine, parts);
+                    }
+                }
+                catch (Exception ex) when (ex is NotSupportedException or COMException)
+                {
+                    // Some documents advertise TextPattern but cannot return a selection.
+                    // Continue checking ancestors for protected fields before copying.
                 }
             }
             if (new IntPtr(node.Current.NativeWindowHandle) == target.Window)
@@ -100,6 +131,7 @@ internal static class SelectedText
     internal static async Task<string> CopyAsync(Target target, bool strictFocus)
     {
         await WaitForKeysAsync();
+        await InspectAsync(target, readText: false);
         return await CopyAfterReleaseAsync(target, strictFocus);
     }
 
@@ -112,7 +144,7 @@ internal static class SelectedText
             try { previous = Clipboard.GetDataObject(); break; }
             catch (COMException) when (attempt < 3) { await Task.Delay(25); }
         }
-        RequireTarget(target, strictFocus);
+        RequireTarget(target, true);
         uint baseline = GetClipboardSequenceNumber();
         SendChord('C');
         for (int i = 0; i < (strictFocus ? 25 : 50); i++)
@@ -124,6 +156,7 @@ internal static class SelectedText
                 if (strictFocus) RequireTarget(target);
                 else if (i == 23)
                 {
+                    await InspectAsync(target, readText: false);
                     RequireTarget(target, true);
                     if (GetClipboardSequenceNumber() == baseline) SendChord((char)0x2D); // Ctrl+Insert
                 }

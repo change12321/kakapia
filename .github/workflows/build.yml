@@ -50,6 +50,7 @@ jobs:
             -p:DebugType=none -p:DebugSymbols=false -o $portable
           if ($LASTEXITCODE -ne 0) { throw "publish failed: $LASTEXITCODE" }
           ./scripts/Build-Tray.ps1 -Portable $portable
+          ./scripts/Package-Notices.ps1 -Portable $portable
           # 发行版不带调试符号与开发产物
           Get-ChildItem -LiteralPath $portable -Recurse -File |
             Where-Object { $_.Extension -in '.pdb', '.lib' -or $_.Name -eq 'createdump.exe' } |

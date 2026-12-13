@@ -236,7 +236,8 @@ internal static class RemoteServices
 
     private static List<string> MissingVision(DesktopSettings settings)
     {
-        var missing = MissingChat(settings);
+        var (address, key) = VisionEndpoint(settings);
+        var missing = MissingChat(settings with { ApiBase = address, ApiKey = key });
         if (settings.VisionModel.Trim().Length == 0)
             missing.Add("视觉模型名");
         return missing;
@@ -315,7 +316,34 @@ internal static class RemoteServices
     internal static CancellationToken RequestCancellation => requestCancellation.Value;
 
     internal static async Task<string> TranslateSelectedAsync(DesktopSettings settings, string text,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, Action<string>? onFallback = null,
+        Lazy<Task<string>>? sharedFallback = null, DesktopSettings? defaults = null)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        try { return await TranslateOnce(settings, text, cancellation).ConfigureAwait(false); }
+        catch (Exception primary) when (!cancellation.IsCancellationRequested && !string.IsNullOrEmpty(settings.FallbackService))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var choice = TranslationChoices.Available(settings).FirstOrDefault(x => x.Id == settings.FallbackService);
+            if (choice == null) throw;
+            var backup = choice.Apply(defaults ?? settings);
+            if (backup.Translator == settings.Translator && backup.ApiBase == settings.ApiBase && backup.ChatModel == settings.ChatModel && backup.ApiKey == settings.ApiKey) throw;
+            try
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var value = await (sharedFallback?.Value ?? TranslateOnce(backup, text, cancellation)).ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
+                onFallback?.Invoke(choice.Name);
+                return value;
+            }
+            catch (Exception secondary) when (!cancellation.IsCancellationRequested)
+            {
+                throw new InvalidOperationException($"主服务失败：{primary.Message}。备用服务 {choice.Name} 失败：{secondary.Message}", secondary);
+            }
+        }
+    }
+
+    private static async Task<string> TranslateOnce(DesktopSettings settings, string text, CancellationToken cancellation)
     {
         var previous = requestCancellation.Value;
         requestCancellation.Value = cancellation;
@@ -442,9 +470,18 @@ internal static class RemoteServices
     }
 
     /// <summary>视觉模型用的接口：单独填了就用它，没填沿用文本接口。</summary>
-    internal static (string Base, string Key) VisionEndpoint(DesktopSettings settings) => (
-        string.IsNullOrWhiteSpace(settings.VisionApiBase) ? settings.ApiBase.Trim() : settings.VisionApiBase.Trim(),
-        string.IsNullOrWhiteSpace(settings.VisionApiKey) ? settings.ApiKey.Trim() : settings.VisionApiKey.Trim());
+    internal static (string Base, string Key) VisionEndpoint(DesktopSettings settings)
+    {
+        string text = settings.ApiBase.Trim();
+        string address = settings.VisionApiBase.Trim();
+        if (address.Length == 0) address = text;
+        string key = settings.VisionApiKey.Trim();
+        // Never carry a text credential to a separate endpoint, even on the same host.
+        if (key.Length == 0 && address.TrimEnd('/').Equals(text.TrimEnd('/'), StringComparison.Ordinal))
+            key = settings.ApiKey.Trim();
+        return (address, key);
+    }
+
     private static async Task<string> VisionAsync(DesktopSettings settings, BitmapSource image)
     {
         byte[] png;

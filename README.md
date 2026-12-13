@@ -2,7 +2,7 @@
 
 kakapia 是一款 Windows x64 桌面工具，提供截图、标注、长截图、录屏、文字识别和翻译。
 
-解压完整便携包，运行 `kakapia.exe`。按 `Ctrl+Alt+A` 进入截图，悬停高亮窗口、单击选中，也可拖动框选或按空格选择整屏。选好后按 `Enter` 复制或 `Ctrl+S` 保存。关闭主窗口和所有浮窗后，界面进程退出，原生托盘继续等待快捷键。可从通知区域重新打开主窗口。完整版附带微信 OCR 和 PaddleOCR，轻量版只随包提供 PaddleOCR。两版均内置运行所需的 .NET。
+解压完整便携包，运行 `kakapia.exe`。按 `Ctrl+Alt+A` 进入截图，悬停高亮窗口、单击选中，也可拖动框选或按空格选择整屏。选好后按 `Enter` 复制或 `Ctrl+S` 保存。关闭主窗口和所有浮窗后，界面进程退出，原生托盘继续等待快捷键。可从通知区域重新打开主窗口。从 [GitHub Releases](https://github.com/change12321/kakapia/releases) 下载带有 `win-x64.zip` 后缀的完整便携包。包内包含微信 OCR、PaddleOCR 和 .NET 桌面运行环境。
 
 ## 开发说明与鸣谢
 

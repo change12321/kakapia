@@ -41,6 +41,14 @@ internal sealed record DesktopSettings
     public int VirtualKey { get; init; } = 0x41;
     public Dictionary<TranslationAction, HotkeyBinding> TranslationHotkeys { get; init; } = [];
     public List<string>? TextTranslationServices { get; init; }
+    public bool KeepSearchIndex { get; init; }
+    public int RecordingFps { get; init; } = 30;
+    public int RecordingMbps { get; init; } = 8;
+    public int AudioOffsetMs { get; init; }
+    public bool HardwareVideo { get; init; }
+    public string? FallbackService { get; init; }
+    public bool GuideCompleted { get; init; }
+    public bool CheckForUpdates { get; init; }
     public bool WordLookup { get; init; }
     public string? ReplaceTranslationService { get; init; }
     /// <summary>替换翻译用的目标语种；空串表示跟随默认 TargetLanguage。</summary>
@@ -79,7 +87,7 @@ internal sealed record DesktopSettings
     public string ApiKey { get; init; } = "";
     public string ChatModel { get; init; } = "";
     public string VisionModel { get; init; } = "";
-    /// <summary>视觉模型可以单独用一套接口地址与密钥；留空沿用上面的文本接口。</summary>
+    /// <summary>视觉模型仅在地址相同时可沿用文本接口密钥。</summary>
     public string VisionApiBase { get; init; } = "";
     public string VisionApiKey { get; init; } = "";
     public string DeepLKey { get; init; } = "";

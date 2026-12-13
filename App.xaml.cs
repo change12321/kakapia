@@ -39,6 +39,10 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception error) DiagnosticsLog.Record("crash", error);
+        };
         if (e.Args.Length >= 2 && e.Args[0] == "--verify")
         {
             Shutdown(CaptureWindow.Verify(e.Args[1]));
@@ -84,6 +88,12 @@ public partial class App : Application
         var loadingSettings = Task.Run(() =>
         {
             UserData.Migrate(UserData.Parent);
+            try { SettingsBackup.ApplyPending(UserData.Root); }
+            catch (Exception ex)
+            {
+                DiagnosticsLog.Record("restore", ex);
+                Dispatcher.BeginInvoke(() => MessageBox.Show("配置恢复失败，请检查备份文件或取消待恢复任务。", "kakapia"));
+            }
             return DesktopSettings.Read();
         });
         showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
@@ -189,8 +199,23 @@ public partial class App : Application
             if (minimized is { IsVisible: true } && minimized.WindowState != WindowState.Minimized)
             {
                 restoreState = minimized.WindowState;
-                minimized.WindowState = WindowState.Minimized;
-                await Task.Delay(140);
+                var hwnd = new WindowInteropHelper(minimized).Handle;
+                const int transitionsForcedDisabled = 3;
+                int disabled = 1;
+                bool fast = DwmSetWindowAttribute(hwnd, transitionsForcedDisabled, ref disabled, sizeof(int)) == 0;
+                try
+                {
+                    minimized.WindowState = WindowState.Minimized;
+                    if (!fast || await Task.Run(DwmFlush) != 0) await Task.Delay(140);
+                }
+                finally
+                {
+                    if (fast)
+                    {
+                        disabled = 0;
+                        DwmSetWindowAttribute(hwnd, transitionsForcedDisabled, ref disabled, sizeof(int));
+                    }
+                }
             }
             var bounds = screen?.Bounds ?? Forms.SystemInformation.VirtualScreen;
             var pixels = Task.Run(() => DesktopFrame.Read(bounds));
@@ -220,6 +245,11 @@ public partial class App : Application
                 minimized.WindowState = state;
         }
     }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     private void RegisterTranslationHotkeys()
     {
@@ -379,7 +409,10 @@ public partial class App : Application
     internal TranslationWindow ShowTranslationWindow(bool activate = true, string? selection = null,
         SelectedText.Target? target = null, Forms.Screen? display = null)
     {
-        var area = (display ?? TranslationDisplay()).WorkingArea;
+        // Re-resolve the device after asynchronous text acquisition (dock / DPI changes).
+        var area = (display == null ? TranslationDisplay() :
+            Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == display.DeviceName)
+                ?? TranslationDisplay()).WorkingArea;
         var window = new TranslationWindow(this) { ShowActivated = activate, WindowStartupLocation = WindowStartupLocation.Manual };
         double scale = CaptureWindow.MonitorDpi(area) / 96.0;
         var open = Windows.OfType<TranslationWindow>()

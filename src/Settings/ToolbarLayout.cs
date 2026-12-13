@@ -218,6 +218,9 @@ internal static class ToolbarLayout
         Save();
     }
 
+    internal static bool ValidBackup(byte[] bytes) =>
+        JsonSerializer.Deserialize<State>(bytes) is { Order: not null, Hidden: not null, Overflow: not null, Groups: not null };
+
     private static State Read()
     {
         try

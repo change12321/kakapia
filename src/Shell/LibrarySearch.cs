@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -11,8 +11,55 @@ namespace Kakapia;
 internal partial class Dashboard
 {
     private string libraryQuery = "";
-    private readonly ConcurrentDictionary<string, (long Size, DateTime Updated, string Text)> libraryText =
-        new(StringComparer.OrdinalIgnoreCase);
+    private sealed record SearchEntry(long Size, DateTime Updated, string Text, LinkedListNode<string> Node);
+    private readonly Dictionary<string, SearchEntry> libraryText = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LinkedList<string> recentSearches = new();
+    private int cachedCharacters;
+    private int indexGeneration;
+    private const int CharacterBudget = 4 * 1024 * 1024;
+
+    private SearchEntry? CachedText(string path, long size, DateTime updated)
+    {
+        lock (libraryText)
+        {
+            if (!libraryText.TryGetValue(path, out var entry)) return null;
+            recentSearches.Remove(entry.Node);
+            if (entry.Size == size && entry.Updated == updated)
+            {
+                recentSearches.AddFirst(entry.Node);
+                return entry;
+            }
+            cachedCharacters -= entry.Text.Length;
+            libraryText.Remove(path);
+            return null;
+        }
+    }
+
+    private SearchEntry RememberText(string path, long size, DateTime updated, string text)
+    {
+        var entry = new SearchEntry(size, updated, text, new LinkedListNode<string>(path));
+        if (text.Length > CharacterBudget) return entry;
+        lock (libraryText)
+        {
+            if (libraryText.Remove(path, out var old))
+            {
+                recentSearches.Remove(old.Node);
+                cachedCharacters -= old.Text.Length;
+            }
+            while (libraryText.Count >= 2048 || cachedCharacters + text.Length > CharacterBudget)
+            {
+                var key = recentSearches.Last!.Value;
+                cachedCharacters -= libraryText[key].Text.Length;
+                libraryText.Remove(key);
+                recentSearches.RemoveLast();
+            }
+            recentSearches.AddFirst(entry.Node);
+            libraryText[path] = entry;
+            cachedCharacters += text.Length;
+            indexGeneration++;
+        }
+        return entry;
+    }
 
     private void LibrarySearchKey(object sender, KeyEventArgs e)
     {
@@ -40,7 +87,8 @@ internal partial class Dashboard
             return true;
         if (file.Extension.ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif"))
             return false;
-        if (!libraryText.TryGetValue(file.FullName, out var entry) || entry.Size != FileSize(file) || entry.Updated != file.LastWriteTimeUtc)
+        var entry = CachedText(file.FullName, FileSize(file), file.LastWriteTimeUtc);
+        if (entry == null)
         {
             try
             {
@@ -56,9 +104,7 @@ internal partial class Dashboard
                 else bitmap.DecodePixelHeight = Math.Max(1, (int)(frame.PixelHeight * scale));
                 bitmap.EndInit();
                 string text = string.Join(" ", PaddleEngine.Read(bitmap).Select(line => line.Text));
-                entry = (FileSize(file), file.LastWriteTimeUtc, text);
-                if (libraryText.Count >= 2048) libraryText.Clear();
-                libraryText[file.FullName] = entry;
+                entry = RememberText(file.FullName, FileSize(file), file.LastWriteTimeUtc, text);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileFormatException or NotSupportedException or InvalidOperationException or ArgumentException
                 or System.Runtime.InteropServices.COMException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)

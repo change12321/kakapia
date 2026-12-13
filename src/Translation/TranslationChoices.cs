@@ -10,6 +10,9 @@ internal sealed record TranslationChoice(string Id, string Name, TranslateBacken
             ChatModel = profile.ChatModel, VisionModel = profile.VisionModel }
         : settings with { Translator = Backend };
 
+    internal DesktopSettings ForBackTranslation(DesktopSettings settings, string source, string target)
+        => Apply(settings with { SourceLanguage = target, TargetLanguage = source });
+
     public override string ToString() => Name;
 }
 
@@ -50,6 +53,7 @@ internal static class TranslationChoices
         {
             TextTranslationServices = settings.TextTranslationServices?
                 .Select(Update).OfType<string>().Distinct(StringComparer.Ordinal).ToList(),
+            FallbackService = Update(settings.FallbackService),
             ReplaceTranslationService = to == null ? settings.ReplaceTranslationService : Update(settings.ReplaceTranslationService),
             ScreenTranslationService = to == null ? settings.ScreenTranslationService : Update(settings.ScreenTranslationService)
         };

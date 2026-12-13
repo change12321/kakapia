@@ -774,6 +774,12 @@
                         <StackPanel>
                             <Border x:Name="HomeTips" Margin="0,0,0,12" Style="{StaticResource Card}" Padding="16,14" VerticalAlignment="Top">
                                         <StackPanel>
+                                            <Button Style="{StaticResource Ghost}" x:Name="RecoveryLink" Content="发现中断的录屏 · 点击恢复" Click="RecoverVideo" Visibility="Collapsed" Margin="0,0,0,8"/>
+                                            <TextBlock x:Name="KeyConflicts" Foreground="{DynamicResource Ink2}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
+                                            <Expander Header="快速入门" x:Name="FirstSteps" Foreground="{DynamicResource Ink}" Margin="0,0,0,12">
+                                                <StackPanel><TextBlock TextWrapping="Wrap" Margin="0,6" FontSize="12" LineHeight="20" Text="① 点击开始截图，拖动框选或单击窗口。&#10;② 标注后按 Enter 复制，Esc 退出。&#10;③ 选中文字后使用划词翻译热键。&#10;④ 在设置中调整热键和保存位置。"/>
+                                                <Button Content="知道了" Style="{StaticResource Ghost}" Click="FinishGuide" HorizontalAlignment="Left" Padding="10,3"/></StackPanel>
+                                            </Expander>
                                             <TextBlock Text="小技巧" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,11"/>
                                             <StackPanel>
                                                 <DockPanel Margin="0,0,0,9">
@@ -1124,6 +1130,15 @@
                                                 </Border>
                                             </StackPanel>
                                         </Border>
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <CheckBox x:Name="SearchIndexToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="ToggleSearchIndex"/>
+                                                    <TextBlock Text="记住素材库搜图结果" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                                <TextBlock Text="仅为已保存图片缓存识别文字，使用当前 Windows 账户加密。关闭后删除磁盘索引。" TextWrapping="Wrap" Foreground="{DynamicResource Ink3}" FontSize="11" Margin="0,8,0,0"/>
+                                            </StackPanel>
+                                        </Border>
                                         <!-- 临时复制 -->
                                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                                             <StackPanel>
@@ -1374,7 +1389,7 @@
                                                     </Border>
                                                 </StackPanel>
                                                 <TextBlock FontSize="11.5" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="17" Margin="0,7,0,0"
-                                                           MaxWidth="700" HorizontalAlignment="Left" Text="任意 OpenAI 兼容服务都能填。本机或局域网（127.0.0.1、192.168.x、10.x）的 Ollama、LM Studio、llama.cpp、vLLM 可以不留 Key。文本翻译和视觉识图默认共用这套连接，也可以给视觉模型单独填一套接口与密钥。"/>
+                                                           MaxWidth="700" HorizontalAlignment="Left" Text="任意 OpenAI 兼容服务都能填。本机或局域网（127.0.0.1、192.168.x、10.x）的 Ollama、LM Studio、llama.cpp、vLLM 可以不留 Key。视觉接口地址不同时需单独配置密钥。公网请使用 HTTPS，HTTP 会明文传输密钥和内容。"/>
                                             </StackPanel>
 
 
@@ -1468,7 +1483,7 @@
                                                         </Border>
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2">
-                                                        <TextBlock Text="视觉 API Key（留空沿用上面的密钥）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
+                                                        <TextBlock Text="视觉 API Key（仅相同地址可共用文本密钥）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
                                                         <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
                                                                 Padding="9,0" Height="30" Margin="0,5,0,0">
                                                             <PasswordBox x:Name="VisionKeyBox" Background="Transparent" BorderThickness="0"
@@ -1530,6 +1545,22 @@
                                                 <Run Text="项目地址 "/>
                                                 <Hyperlink NavigateUri="https://github.com/change12321/kakapia"
                                                            Foreground="{DynamicResource Ink3}" RequestNavigate="OpenProjectAddress">github.com/change12321/kakapia</Hyperlink>
+                                                <Run Text="    "/>
+                                                <Hyperlink NavigateUri="https://github.com/change12321/kakapia/releases" Foreground="{DynamicResource Ink2}" RequestNavigate="OpenProjectAddress">下载与历史版本</Hyperlink>
+                                            </TextBlock>
+                                            <WrapPanel Margin="0,12,0,2">
+                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="检查更新" Click="CheckVersion" Margin="0,0,6,4"/>
+                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="导入升级包" Click="ImportUpgrade" ToolTip="联网核验 GitHub 完整包，解压到同级新目录，保留旧版" Margin="0,0,6,4"/>
+                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="导出配置" Click="ExportSettings" Margin="0,0,6,4"/>
+                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="导入配置" Click="RestoreSettings" Margin="0,0,6,4"/>
+                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="撤销恢复" Click="UndoRestore" Margin="0,0,6,4"/>
+                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="清理搜图缓存" Click="ClearSearchCache" Margin="0,0,6,4"/>
+                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="恢复分段录屏" Click="RecoverVideo" Margin="0,0,6,4"/>
+                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="诊断目录" Click="OpenDiagnostics" ToolTip="查看 actions.log，目录内含个人配置，请勿整体分享" Margin="0,0,6,4"/>
+                                            </WrapPanel>
+                                            <TextBlock x:Name="StorageSummary" Foreground="{DynamicResource Ink2}" FontSize="12" TextWrapping="Wrap" Margin="0,4"/>
+                                            <CheckBox x:Name="AutomaticCheck" Foreground="{DynamicResource Ink2}" FontSize="11.5" Margin="0,4,0,6" Content="打开主界面时检查 GitHub 更新（含测试版，每日一次）" Click="SetAutoCheck"/>
+                                            <TextBlock x:Name="MaintenanceStatus" FontSize="11.5" Foreground="{DynamicResource Ink3}" TextWrapping="Wrap">
                                             </TextBlock>
                                             <TextBlock Text="截图、贴图、标注、录屏、文字识别与翻译"
                                                        FontSize="12" Foreground="{DynamicResource Ink3}" Margin="0,5,0,0"/>
@@ -1593,7 +1624,7 @@
                                                         <TextBlock Text="只把识别出的纯文字发给翻译服务，不带图片。" FontSize="11"
                                                                    Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,9,0,0"/>
                                                         <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,9"/>
-                                                        <TextBlock Text="· 只向选中的翻译服务发送文字" FontSize="11"
+                                                        <TextBlock Text="· 仅向选中服务及主动开启的备用服务发送文字" FontSize="11"
                                                                    Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16"/>
                                                         <TextBlock Text="· 译文可贴回原图或左右对照" FontSize="11"
                                                                    Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,3,0,0"/>

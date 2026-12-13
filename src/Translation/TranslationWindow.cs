@@ -38,6 +38,7 @@ internal sealed class TranslationWindow : Window
     private sealed class ResultState
     {
         internal required TranslationChoice Choice { get; init; }
+        internal required string Original { get; init; }
         internal string Text { get; set; } = "";
         internal string Detail { get; set; } = "等待响应…";
         internal string? Back { get; set; }
@@ -141,6 +142,7 @@ internal sealed class TranslationWindow : Window
         {
             reader.Stop();
             Cancel();
+            pending = null;
             cards.Clear();
             resultHost?.Children.Clear();
             resultHost = null;
@@ -366,7 +368,7 @@ internal sealed class TranslationWindow : Window
 
     private FrameworkElement CompareBlock(ResultState state)
     {
-        var source = Paragraphs(input.Text);
+        var source = Paragraphs(state.Original);
         var target = Paragraphs(state.Text);
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
 
@@ -397,7 +399,7 @@ internal sealed class TranslationWindow : Window
             if (!paired)
             {
                 // 段落数对不上时，整段对照一次，别把内容拆散。
-                left = input.Text.Trim();
+                left = state.Original.Trim();
                 right = state.Text.Trim();
                 index = rows;
             }
@@ -479,7 +481,11 @@ internal sealed class TranslationWindow : Window
         var stack = new Grid();
         stack.Children.Add(placeholder);
         stack.Children.Add(input);
-        input.TextChanged += (_, _) => UpdatePlaceholder();
+        input.TextChanged += (_, _) =>
+        {
+            UpdatePlaceholder();
+            if (results.Count != 0 && results[0].Original != input.Text) InvalidateResults();
+        };
         var card = new Border
         {
             Child = stack, Background = Card, CornerRadius = new CornerRadius(8),
@@ -548,7 +554,7 @@ internal sealed class TranslationWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition());
 
         sourcePicker = new LanguagePicker(TranslationLanguages.Sources, sourceLang, this);
-        sourcePicker.Changed += value => { sourceLang = value; };
+        sourcePicker.Changed += value => { sourceLang = value; InvalidateResults(); };
         grid.Children.Add(sourcePicker.Host);
 
         var swap = new Button
@@ -562,10 +568,21 @@ internal sealed class TranslationWindow : Window
         grid.Children.Add(swap);
 
         targetPicker = new LanguagePicker(TranslationLanguages.Names, targetLang, this);
-        targetPicker.Changed += value => { targetLang = value; };
+        targetPicker.Changed += value => { targetLang = value; InvalidateResults(); };
         Grid.SetColumn(targetPicker.Host, 2);
         grid.Children.Add(targetPicker.Host);
         return grid;
+    }
+
+    private void InvalidateResults()
+    {
+        if (results.Count == 0) return;
+        Cancel();
+        pending = null;
+        submit.IsEnabled = true;
+        results.Clear();
+        RenderResults();
+        status.Text = "原文或语种已变更，按 Enter 重新翻译";
     }
 
     private void SwapLanguages()
@@ -575,10 +592,12 @@ internal sealed class TranslationWindow : Window
             status.Text = "先指定原文语言，才能交换。";
             return;
         }
+        bool rerun = results.Count > 0;
+        InvalidateResults();
         (sourceLang, targetLang) = (targetLang, sourceLang);
         sourcePicker?.SetValue(sourceLang);
         targetPicker?.SetValue(targetLang);
-        if (results.Count > 0) _ = SubmitAsync();
+        if (rerun) _ = SubmitAsync();
     }
 
     private FrameworkElement Footer()
@@ -705,6 +724,7 @@ internal sealed class TranslationWindow : Window
         {
             if (pending != null) return;
             await WithSingleRequest(token => TranslateInto(state, token));
+            if (results.Contains(state)) status.Text = state.Text.Length > 0 ? "重试成功" : state.Detail;
         }, 22, 13));
         actions.Children.Add(IconButton(0xEB77, "回译", async () =>
         {
@@ -716,13 +736,11 @@ internal sealed class TranslationWindow : Window
             }
             await WithSingleRequest(async token =>
             {
-                string back = await RemoteServices.TranslateSelectedAsync(app.Settings with
-                {
-                    SourceLanguage = targetLang, TargetLanguage = sourceLang
-                }, output.Text, token);
+                var settings = state.Choice.ForBackTranslation(app.Settings, sourceLang, targetLang);
+                string back = await RemoteServices.TranslateSelectedAsync(settings, output.Text, token);
+                token.ThrowIfCancellationRequested();
                 state.Back = back;
-                if (state.Collapsed) state.Collapsed = false;
-                RenderResults();
+                state.Collapsed = false;
             });
         }, 22, 13));
 
@@ -768,6 +786,23 @@ internal sealed class TranslationWindow : Window
         RenderResults();
     }
 
+    internal void VerifyResultInvalidation()
+    {
+        if (results.Count == 0) throw new InvalidOperationException("缺少测试译文");
+        var choice = new TranslationChoice("profile:Local", "Local", TranslateBackend.OpenAI,
+            new ApiProfile("Local", "https://local.example/v1", ChatModel: "profile-model"));
+        var reverse = choice.ForBackTranslation(new DesktopSettings(), "英语", "中文");
+        if (reverse.ApiBase != choice.Profile!.Base || reverse.ChatModel != "profile-model" ||
+            reverse.SourceLanguage != "中文" || reverse.TargetLanguage != "英语")
+            throw new InvalidOperationException("回译服务或语言方向不正确");
+        WithSingleRequest(_ => Task.FromException(new InvalidOperationException("fixture error"))).GetAwaiter().GetResult();
+        if (pending != null || !submit.IsEnabled || status.Text != "fixture error")
+            throw new InvalidOperationException("请求失败后未恢复翻译控件");
+        input.Text = "Updated input";
+        if (results.Count != 0 || cards.Count != 0)
+            throw new InvalidOperationException("修改原文后仍保留旧译文");
+    }
+
     internal void PreviewResults(params (string Text, double Seconds)[] items)
     {
         var choices = TranslationChoices.Available(app.Settings).ToArray();
@@ -778,6 +813,7 @@ internal sealed class TranslationWindow : Window
             results.Add(new ResultState
             {
                 Choice = choices[i % choices.Length],
+                Original = "The quick brown fox jumps over the lazy dog.",
                 Text = items[i].Text,
                 Detail = items[i].Seconds.ToString("0.00") + " 秒"
             });
@@ -828,17 +864,27 @@ internal sealed class TranslationWindow : Window
             }
 
             results.Clear();
-            results.AddRange(selected.Select(choice => new ResultState { Choice = choice }));
+            results.AddRange(selected.Select(choice => new ResultState { Choice = choice, Original = text }));
             RenderResults();
             using var job = new CancellationTokenSource();
             pending = job;
             status.Text = selected.Length == 1 ? "正在翻译…" : $"正在并行请求 {selected.Length} 个服务…";
             try
             {
-                await Task.WhenAll(results.Select(state => TranslateInto(state, job.Token)));
+                // Share only within this submission. No text or credentials outlive the request.
+                var backup = TranslationChoices.Available(settings).FirstOrDefault(x => x.Id == settings.FallbackService);
+                var shared = backup == null ? null : new Lazy<Task<string>>(() =>
+                    RemoteServices.TranslateSelectedAsync(backup.Apply(settings) with { FallbackService = null }, text, job.Token));
+                await Task.WhenAll(results.Select(state => TranslateInto(state, job.Token, shared, settings)));
                 if (pending == job && compare) RenderResults();
                 if (pending == job)
-                    status.Text = job.IsCancellationRequested ? "已取消剩余请求" : "翻译完成 · " + DateTime.Now.ToString("HH:mm");
+                {
+                    int completed = results.Count(state => !string.IsNullOrWhiteSpace(state.Text));
+                    status.Text = job.IsCancellationRequested ? "已取消剩余请求"
+                        : completed == 0 ? "翻译失败，请检查服务提示"
+                        : completed < selected.Length ? $"已完成 {completed}/{selected.Length}，可重试失败的服务"
+                        : "翻译完成 · " + DateTime.Now.ToString("HH:mm");
+                }
             }
             finally { if (pending == job) pending = null; }
         }
@@ -854,25 +900,32 @@ internal sealed class TranslationWindow : Window
         var all = TranslationChoices.Available(app.Settings).ToArray();
         if (all.Length == 0) return [];
         var enabled = TranslationChoices.SelectedIds(app.Settings).ToHashSet(StringComparer.Ordinal);
-        var picked = all.Where(item => enabled.Contains(item.Id)).ToArray();
-        return picked.Length > 0 ? picked : [all[0]];
+        return all.Where(item => enabled.Contains(item.Id)).ToArray();
     }
 
-    private async Task TranslateInto(ResultState state, CancellationToken token)
+    private async Task TranslateInto(ResultState state, CancellationToken token, Lazy<Task<string>>? shared = null,
+        DesktopSettings? snapshot = null)
     {
-        var settings = state.Choice.Apply(app.Settings with
+        var defaults = (snapshot ?? app.Settings) with
         {
             SourceLanguage = TranslationLanguages.NormalizeSource(sourceLang),
             TargetLanguage = TranslationLanguages.Normalize(targetLang)
-        });
+        };
+        var settings = state.Choice.Apply(defaults);
         var watch = Stopwatch.StartNew();
+        state.Text = "";
+        state.Back = null;
         state.Detail = "正在翻译…";
         UpdateCard(state);
         try
         {
-            string translated = await RemoteServices.TranslateSelectedAsync(settings, input.Text, token);
+            string? backup = null;
+            string translated = shared != null && state.Choice.Id == defaults.FallbackService
+                ? await shared.Value
+                : await RemoteServices.TranslateSelectedAsync(settings, state.Original, token, name => backup = name, shared, defaults);
+            token.ThrowIfCancellationRequested();
             state.Text = translated;
-            state.Detail = $"{watch.Elapsed.TotalSeconds:0.00} 秒";
+            state.Detail = (backup == null ? "" : $"备用 · {backup} · ") + $"{watch.Elapsed.TotalSeconds:0.00} 秒";
         }
         catch (Exception ex)
         {
@@ -900,7 +953,7 @@ internal sealed class TranslationWindow : Window
 
     private async Task InsertResult(SelectedText.Target target, ResultState state, string translated)
     {
-        if (string.IsNullOrWhiteSpace(translated)) return;
+        if (string.IsNullOrWhiteSpace(translated) || state.Original != input.Text) return;
         Hide();
         try
         {
@@ -921,7 +974,23 @@ internal sealed class TranslationWindow : Window
         using var job = new CancellationTokenSource();
         pending = job;
         submit.IsEnabled = false;
-        try { await request(job.Token); }
+        try
+        {
+            await request(job.Token);
+            if (pending == job)
+            {
+                RenderResults();
+                status.Text = job.IsCancellationRequested ? "已取消请求" : "服务请求完成";
+            }
+        }
+        catch (OperationCanceledException) when (job.IsCancellationRequested)
+        {
+            if (pending == job) status.Text = "已取消请求";
+        }
+        catch (Exception ex)
+        {
+            if (pending == job) status.Text = Short(ex.Message);
+        }
         finally
         {
             if (pending == job)

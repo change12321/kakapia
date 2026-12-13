@@ -86,7 +86,7 @@ internal sealed partial class CaptureWindow
             try
             {
                 var labels = card.Body.Children.OfType<CheckBox>().Select(x => x.Content?.ToString()).ToArray();
-                if (!new[] { "录制麦克风", "录制前倒计时 3 秒", "鼠标点击高亮", "快捷键回显" }.All(labels.Contains))
+                if (!new[] { "优先硬件编码（可用时）", "防中断 MP4（实验）", "录制麦克风", "录制前倒计时 3 秒", "鼠标点击高亮", "快捷键回显" }.All(labels.Contains))
                     throw new InvalidOperationException("录屏设置遗漏新增选项。");
             }
             finally { card.Window.Close(); }
@@ -149,7 +149,7 @@ internal sealed partial class CaptureWindow
     {
         if (!ScreenRecorderLib.Recorder.GetSystemAudioCaptureDevices().Any(device => device.IsDefaultDevice))
         {
-            log.AppendLine("麦克风实录：当前会话没有默认麦克风，未覆盖");
+            log.AppendLine("麦克风实录：[环境不支持] 没有默认麦克风");
             return;
         }
         try
@@ -157,7 +157,7 @@ internal sealed partial class CaptureWindow
             VerifyRecording(microphone: true);
             log.AppendLine("麦克风实录：生成含音轨的 MP4，并验证裁剪");
         }
-        catch (Exception ex) { log.AppendLine("麦克风实录未通过：" + ex.Message); }
+        catch (Exception ex) { throw new InvalidOperationException("麦克风实录未通过", ex); }
     }
 
     private static void WaitForUi(Task task)

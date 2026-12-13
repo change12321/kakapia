@@ -19,6 +19,15 @@ internal sealed partial class CaptureWindow
         private static readonly Pen GuidePen = FrozenPen(Color.FromArgb(70, 255, 255, 255), 1);
         private DrawingGroup? idleHint;
         private Size hintSize;
+        private static readonly Typeface SizeFace = new("Segoe UI Variable Text");
+        private static readonly Brush SizeBackground = Solid(0x28, 0x34, 0x45);
+        private static readonly GlyphTypeface? LabelFont = SizeFace.TryGetGlyphTypeface(out var font) ? font : null;
+        private GlyphRun? labelRun;
+        private double labelWidth;
+        private (double Width, double Height, double Ratio) lastSize;
+        private DrawingGroup? actionHint;
+        private bool hintForMark;
+        private double hintWidth;
 
         private static Pen FrozenPen(Color color, double width)
         {
@@ -123,15 +132,31 @@ internal sealed partial class CaptureWindow
             }
 
             var selection = owner.selection;
-            string size = $"{selection.Width * owner.frame.Image.PixelWidth / owner.ImageBounds.Width:F0} × " +
-                $"{selection.Height * owner.frame.Image.PixelHeight / owner.ImageBounds.Height:F0} px";
-            if (owner.ratio > 0)
-                size += $"   {owner.ratio:0.##}:1";
-            var label = Text(size, new Typeface("Segoe UI Variable Text"), 11, Brushes.White);
+            var bounds = owner.ImageBounds;
+            var key = (Width: Math.Round(selection.Width * owner.frame.Image.PixelWidth / bounds.Width),
+                Height: Math.Round(selection.Height * owner.frame.Image.PixelHeight / bounds.Height), Ratio: owner.ratio);
             var point = new Point(selection.X + 7, Math.Max(7, selection.Top - 27));
-            dc.DrawRoundedRectangle(Solid(0x28, 0x34, 0x45), null,
-                new Rect(point.X - 7, point.Y - 3, label.Width + 14, label.Height + 6), 6, 6);
-            dc.DrawText(label, point);
+            if (labelRun == null || lastSize != key)
+            {
+                lastSize = key;
+                string size = $"{key.Width:F0} × {key.Height:F0} px";
+                if (key.Ratio > 0) size += $"   {key.Ratio:0.##}:1";
+                labelRun = SizeRun(size, out labelWidth);
+                if (labelRun == null)
+                {
+                    var fallback = Text(size, SizeFace, 11, Brushes.White);
+                    dc.DrawRoundedRectangle(SizeBackground, null,
+                        new Rect(point.X - 7, point.Y - 3, fallback.Width + 14, fallback.Height + 6), 6, 6);
+                    dc.DrawText(fallback, point);
+                }
+            }
+            if (labelRun != null)
+            {
+                dc.DrawRoundedRectangle(SizeBackground, null, new Rect(point.X - 7, point.Y - 3, labelWidth + 14, 21), 6, 6);
+                dc.PushTransform(new TranslateTransform(point.X, point.Y));
+                dc.DrawGlyphRun(Brushes.White, labelRun);
+                dc.Pop();
+            }
 
             if (owner.busy is { } busyText)
             {
@@ -148,18 +173,47 @@ internal sealed partial class CaptureWindow
 
             if (!owner.dragging && owner.active == null && selection.Top > 64)
             {
-                string hint = owner.selectedMark != null
-                    ? "拖动移动 · 方向键微调 · Delete 删除 · 选中后再点一下改文字"
-                    : "滚动长截图：框选后滚轮往下滚 · Enter 复制 · Ctrl+S 保存 · Ctrl+Z 撤销";
-                var hintText = Text(hint, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 12,
-                    new SolidColorBrush(Color.FromArgb(240, 255, 255, 255)));
-                double hx = (ActualWidth - hintText.Width) / 2;
-                double hy = 14;
-                var hintFrame = new Rect(hx - 14, hy - 7, hintText.Width + 28, hintText.Height + 14);
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(228, 26, 32, 43)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)), 1), hintFrame, 9, 9);
-                dc.DrawText(hintText, new Point(hx, hy));
+                if (actionHint == null || hintForMark != (owner.selectedMark != null) || hintWidth != ActualWidth)
+                {
+                    hintForMark = owner.selectedMark != null;
+                    hintWidth = ActualWidth;
+                    actionHint = new DrawingGroup();
+                    using (var drawing = actionHint.Open()) DrawActionHint(drawing);
+                    actionHint.Freeze();
+                }
+                dc.DrawDrawing(actionHint);
             }
+        }
+
+        private static GlyphRun? SizeRun(string text, out double width)
+        {
+            width = 0;
+            if (LabelFont == null) return null;
+            var ids = new ushort[text.Length];
+            var advances = new double[text.Length];
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (!LabelFont.CharacterToGlyphMap.TryGetValue(text[i], out ushort id)) return null;
+                ids[i] = id;
+                width += advances[i] = LabelFont.AdvanceWidths[id] * 11;
+            }
+            return new GlyphRun(LabelFont, 0, false, 11, 1f, ids, new Point(0, 11 * LabelFont.Baseline),
+                advances, null, null, null, null, null, null);
+        }
+
+        private void DrawActionHint(DrawingContext dc)
+        {
+            string hint = owner.selectedMark != null
+                ? "拖动移动 · 方向键微调 · Delete 删除 · 选中后再点一下改文字"
+                : "滚动长截图：框选后滚轮往下滚 · Enter 复制 · Ctrl+S 保存 · Ctrl+Z 撤销";
+            var hintText = Text(hint, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 12,
+                new SolidColorBrush(Color.FromArgb(240, 255, 255, 255)));
+            double hx = (ActualWidth - hintText.Width) / 2;
+            double hy = 14;
+            var hintFrame = new Rect(hx - 14, hy - 7, hintText.Width + 28, hintText.Height + 14);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(228, 26, 32, 43)),
+                new Pen(new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)), 1), hintFrame, 9, 9);
+            dc.DrawText(hintText, new Point(hx, hy));
         }
 
         /// <summary>还没框选时的顶部说明卡：标题 + 一句提示 + 两个键帽。</summary>
@@ -206,6 +260,7 @@ internal sealed partial class CaptureWindow
 
     private void DrawImageAndMarks(DrawingContext dc, bool export)
     {
+        if (!export && applyPin == null && translatedOverlay == null && marks.Count == 0 && active == null && border <= 0) return;
         dc.PushClip(new RectangleGeometry(selection, rounding, rounding));
         if (export || applyPin != null) dc.DrawImage(frame.Image, ImageBounds);
         // 图片翻译的结果直接画在选区原位，屏幕和导出走同一条路径。

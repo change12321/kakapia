@@ -96,7 +96,23 @@ internal sealed partial class CaptureWindow : Window
         if (applyPin == null && mode != CaptureMode.FullTranslation)
             windowTargets = targets ?? WindowTargets.Read(frame.Bounds);
         initialMode = mode;
-        Title = applyPin == null ? "截图工具 · 截图" : "kakapia · 编辑贴图";
+        Closed += (_, _) =>
+        {
+            desktopImage.Source = null;
+            windowTargets = null;
+            if (ContinuesInMediaWindow)
+            {
+                // Floating media controls reuse the annotation toolbar, not the captured desktop.
+                frame = new DesktopFrame(frame.Bounds, BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[4], 4));
+                translatedOverlay = null;
+                history.Clear();
+                redoStack.Clear();
+                marks.Clear();
+                selectedMark = active = null;
+            }
+            ResultWindows.ScheduleCleanup();
+        };
+        Title = applyPin == null ? "kakapia · 截图" : "kakapia · 编辑贴图";
         surface = new Surface(this);
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -957,14 +973,22 @@ internal sealed partial class CaptureWindow : Window
     private Point Clamp(Point point) =>
         new(Math.Clamp(point.X, 0, ActualWidth), Math.Clamp(point.Y, 0, ActualHeight));
 
+    private readonly Point[] selectionHandles = new Point[8];
     private Point[] Handles()
     {
         if (selection.IsEmpty)
             return [];
         double x = selection.Left + selection.Width / 2;
         double y = selection.Top + selection.Height / 2;
-        return [selection.TopLeft, new Point(x, selection.Top), selection.TopRight, new Point(selection.Right, y),
-            selection.BottomRight, new Point(x, selection.Bottom), selection.BottomLeft, new Point(selection.Left, y)];
+        selectionHandles[0] = selection.TopLeft;
+        selectionHandles[1] = new Point(x, selection.Top);
+        selectionHandles[2] = selection.TopRight;
+        selectionHandles[3] = new Point(selection.Right, y);
+        selectionHandles[4] = selection.BottomRight;
+        selectionHandles[5] = new Point(x, selection.Bottom);
+        selectionHandles[6] = selection.BottomLeft;
+        selectionHandles[7] = new Point(selection.Left, y);
+        return selectionHandles;
     }
 
     private static Rect Bounds(List<Point> points)
