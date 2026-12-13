@@ -49,11 +49,27 @@ internal static class SelectedText
             if (!string.IsNullOrWhiteSpace(selected)) return (selected, null);
             throw new FocusChangedException();
         }
-        RequireTarget(target, false);
-        var text = await InspectAsync(target, readText: true);
-        RequireTarget(target, true);
-        if (!string.IsNullOrWhiteSpace(text)) return (text, target);
-        return (await CopyAfterReleaseAsync(target, strictFocus: false), target);
+        // Alt release and accessibility activation may change the focused child.
+        // Recheck the new child before copying, never retry across windows or after sending keys.
+        for (int attempt = 0; ; attempt++)
+        {
+            RequireTarget(target, false);
+            var candidate = Foreground();
+            if (candidate.Window != target.Window || candidate.Process != target.Process)
+                throw new FocusChangedException();
+            try
+            {
+                var text = await InspectAsync(candidate, readText: true);
+                RequireTarget(candidate, true);
+                if (!string.IsNullOrWhiteSpace(text)) return (text, candidate);
+            }
+            catch (FocusChangedException) when (attempt < 3)
+            {
+                await Task.Delay(60);
+                continue;
+            }
+            return (await CopyAfterReleaseAsync(candidate, strictFocus: false), candidate);
+        }
     }
 
     // A slow provider must not block every later request. Bound outstanding native calls.
@@ -90,6 +106,13 @@ internal static class SelectedText
     private static string? ReadAccessibleSelection(Target target, bool readText, System.Threading.CancellationToken stop)
     {
         var element = System.Windows.Automation.AutomationElement.FocusedElement;
+        if (element == null && readText && target.Focus != IntPtr.Zero)
+        {
+            RequireTarget(target);
+            element = System.Windows.Automation.AutomationElement.FromHandle(target.Focus);
+            if (element != null && element.Current.ProcessId != target.Process)
+                throw new FocusChangedException();
+        }
         if (element == null) throw new FocusChangedException();
         // Browsers often put focus on a child link while the document owns the selection.
         var walker = System.Windows.Automation.TreeWalker.RawViewWalker;
