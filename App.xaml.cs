@@ -234,6 +234,30 @@ public partial class App : Application
                 if (!overlay.ContinuesInMediaWindow)
                     RestoreDashboard();
             };
+            // Keep the desktop-sized HWND out of composition until the captured frame is ready.
+            overlay.SourceInitialized += (_, _) =>
+            {
+                var handle = new WindowInteropHelper(overlay).Handle;
+                const int disableTransitions = 3, cloak = 13;
+                int on = 1;
+                DwmSetWindowAttribute(handle, disableTransitions, ref on, sizeof(int));
+                if (DwmSetWindowAttribute(handle, cloak, ref on, sizeof(int)) != 0) return;
+                var fallback = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+                void Reveal(object? sender, EventArgs args)
+                {
+                    fallback.Stop();
+                    overlay.ContentRendered -= Reveal;
+                    overlay.Closed -= Reveal;
+                    if (!overlay.IsVisible) return;
+                    int off = 0;
+                    if (DwmSetWindowAttribute(handle, cloak, ref off, sizeof(int)) != 0)
+                        overlay.Close();
+                }
+                overlay.ContentRendered += Reveal;
+                overlay.Closed += Reveal;
+                fallback.Tick += Reveal;
+                fallback.Start();
+            };
             overlay.Show();
         }
         catch (Exception ex)

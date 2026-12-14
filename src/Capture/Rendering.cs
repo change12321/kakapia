@@ -442,20 +442,35 @@ internal sealed partial class CaptureWindow
             dc.DrawGeometry(null, new Pen(new SolidColorBrush(mark.Color), 2), new EllipseGeometry(rect));
             return;
         }
-        double factor = Math.Max(2, mark.Thickness);
+        double factor = mark.Tool == Tool.Mosaic
+            ? Math.Max(10, mark.Thickness * 4) * Math.Max(sx, sy)
+            : Math.Max(2, mark.Thickness);
         var reduced = new TransformedBitmap(crop, new ScaleTransform(
             Math.Max(1, src.Width / factor) / src.Width, Math.Max(1, src.Height / factor) / src.Height));
         if (mark.Tool == Tool.Mosaic)
         {
-            dc.PushGuidelineSet(new GuidelineSet([rect.Left, rect.Right], [rect.Top, rect.Bottom]));
-            var drawing = new DrawingVisual();
-            RenderOptions.SetBitmapScalingMode(drawing, BitmapScalingMode.NearestNeighbor);
-            using (var pixels = drawing.RenderOpen())
-                pixels.DrawImage(reduced, new Rect(0, 0, rect.Width, rect.Height));
-            var mosaic = new RenderTargetBitmap(src.Width, src.Height, 96 * sx, 96 * sy, PixelFormats.Pbgra32);
-            mosaic.Render(drawing);
+            // Expand each sample explicitly. WPF can smooth scaled images again during export.
+            var samples = new FormatConvertedBitmap(reduced, PixelFormats.Pbgra32, null, 0);
+            int columns = samples.PixelWidth, rows = samples.PixelHeight;
+            var colors = new int[columns * rows];
+            samples.CopyPixels(colors, columns * 4, 0);
+            var mosaic = new WriteableBitmap(src.Width, src.Height, 96 * sx, 96 * sy, PixelFormats.Pbgra32, null);
+            int bandHeight = (src.Height + rows - 1) / rows;
+            var band = new int[src.Width * bandHeight];
+            for (int y = 0; y < rows; y++)
+            {
+                int top = y * src.Height / rows, height = (y + 1) * src.Height / rows - top;
+                for (int x = 0; x < columns; x++)
+                {
+                    int left = x * src.Width / columns;
+                    Array.Fill(band, colors[y * columns + x], left, (x + 1) * src.Width / columns - left);
+                }
+                for (int i = 1; i < height; i++)
+                    Array.Copy(band, 0, band, i * src.Width, src.Width);
+                mosaic.WritePixels(new Int32Rect(0, top, src.Width, height), band, src.Width * 4, 0);
+            }
+            mosaic.Freeze();
             dc.DrawImage(mosaic, rect);
-            dc.Pop();
         }
         else
             dc.DrawImage(reduced, rect);
@@ -533,15 +548,22 @@ internal sealed partial class CaptureWindow
         double length = direction.Length;
         if (length < 1)
             return;
-        double trim = Math.Min(ArrowHeadLength(pen) * .68, length * .9);
+        double trim = style switch
+        {
+            ArrowStyle.Tapered => Math.Min(ArrowHeadLength(pen) * .45, length * .45),
+            ArrowStyle.Filled or ArrowStyle.FilledBoth or ArrowStyle.Hollow =>
+                Math.Min(ArrowHeadLength(pen) * .55, length * .45),
+            _ => 0
+        };
         direction.Normalize();
-        dc.DrawLine(pen, start, end - direction * trim);
+        dc.DrawLine(pen, style == ArrowStyle.FilledBoth ? start + direction * trim : start, end - direction * trim);
     }
 
     private static void DrawArrowEnds(DrawingContext dc, Pen pen, Point start, Point end, ArrowStyle style)
     {
         if (style == ArrowStyle.Plain)
             return;
+        pen = new Pen(pen.Brush, pen.Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         ArrowHead(dc, pen, start, end, style);
         if (style is ArrowStyle.OpenBoth or ArrowStyle.FilledBoth or ArrowStyle.BarBoth)
             ArrowHead(dc, pen, end, start, style);
@@ -554,7 +576,8 @@ internal sealed partial class CaptureWindow
         var direction = to - from;
         if (direction.Length < 1)
             return;
-        double length = Math.Min(direction.Length, ArrowHeadLength(pen));
+        double length = Math.Min(style is ArrowStyle.FilledBoth or ArrowStyle.OpenBoth
+            ? direction.Length / 2 : direction.Length, ArrowHeadLength(pen));
         direction.Normalize();
         // 标准箭头：底宽约为长的 0.9 倍，夹角看着才像一支箭而不是一个三角锥。
         var side = new Vector(-direction.Y, direction.X) * (length * .45);

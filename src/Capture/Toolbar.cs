@@ -576,10 +576,11 @@ internal sealed partial class CaptureWindow
     private void BuildParameters()
     {
         parameters.Children.Clear();
-        parameters.Visibility = tool == Tool.None ? Visibility.Collapsed : Visibility.Visible;
+        parameters.Visibility = tool == Tool.None && !CanRecolor(selectedMark) ? Visibility.Collapsed : Visibility.Visible;
         switch (tool)
         {
             case Tool.None:
+                if (CanRecolor(selectedMark)) Palette();
                 break;
             case Tool.Rectangle:
             case Tool.Ellipse:
@@ -931,7 +932,7 @@ internal sealed partial class CaptureWindow
                 color = pick;
                 foreach (var entry in frames)
                     entry.Frame.BorderBrush = entry.Swatch == pick ? Accent : Brushes.Transparent;
-                ApplyTextStyle();
+                ApplySelectedColor();
                 Refresh();
             };
             parameters.Children.Add(button);
@@ -951,7 +952,7 @@ internal sealed partial class CaptureWindow
             color = Color.FromRgb(picker.Color.R, picker.Color.G, picker.Color.B);
             foreach (var entry in frames)
                 entry.Frame.BorderBrush = Brushes.Transparent;
-            ApplyTextStyle();
+            ApplySelectedColor();
             Refresh();
         };
         parameters.Children.Add(custom);

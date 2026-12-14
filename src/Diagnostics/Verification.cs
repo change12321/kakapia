@@ -860,6 +860,19 @@ internal sealed partial class CaptureWindow
             window.Redo();
             if (Math.Abs(window.marks[0].Points[0].X - 740) > .01)
                 throw new InvalidOperationException("重做未重新应用标注位移。");
+            var originalColor = window.marks[0].Color;
+            window.BeginMarkDrag(window.marks[0], new Point(800, 360));
+            window.FinishMarkDrag();
+            window.color = Colors.LimeGreen;
+            window.ApplySelectedColor();
+            if (window.marks[0].Color != Colors.LimeGreen || window.selectedMark != window.marks[0])
+                throw new InvalidOperationException("改色没有应用到选中的标注。");
+            window.Undo();
+            if (window.marks[0].Color != originalColor) throw new InvalidOperationException("改色撤销失败。");
+            window.Redo();
+            if (window.marks[0].Color != Colors.LimeGreen) throw new InvalidOperationException("改色重做失败。");
+            window.color = originalColor;
+            log.AppendLine("选中标注改色、撤销与重做通过");
             window.selectedMark = window.marks[0];
             window.DeleteSelected();
             if (window.marks.Count != 0)

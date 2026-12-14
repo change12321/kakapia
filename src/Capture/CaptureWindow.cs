@@ -257,6 +257,7 @@ internal sealed partial class CaptureWindow : Window
             if (selectedMark != null)
             {
                 selectedMark = null;
+                if (tool == Tool.None) BuildParameters();
                 Refresh();
             }
         }
@@ -670,6 +671,19 @@ internal sealed partial class CaptureWindow : Window
         selectedMark = updated;
         Refresh();
     }
+    private static bool CanRecolor(Mark? mark) => mark?.Tool is Tool.Rectangle or Tool.Ellipse
+        or Tool.Pen or Tool.Highlight or Tool.Arrow or Tool.Line or Tool.Text or Tool.Watermark
+        or Tool.Number or Tool.Magnifier;
+
+    private void ApplySelectedColor()
+    {
+        if (selectedMark is not { } target || !CanRecolor(target) || target.Color == color) return;
+        int index = marks.IndexOf(target);
+        if (index < 0) return;
+        Remember();
+        marks[index] = selectedMark = target with { Color = color };
+    }
+
     private void CancelInlineText()    {
         if (inlineEditor == null)
             return;
@@ -755,7 +769,14 @@ internal sealed partial class CaptureWindow : Window
     private void BeginMarkDrag(Mark mark, Point at)
     {
         selectedMark = mark;
-        SyncTextStyle(mark);
+        markStartFont = mark.FontSize;
+        if (mark.Tool is Tool.Text or Tool.Watermark)
+            SyncTextStyle(mark);
+        else if (CanRecolor(mark))
+        {
+            color = mark.Color;
+            BuildParameters();
+        }
         dragging = true;
         draggingMark = true;
         markHandle = -1;
@@ -1139,6 +1160,8 @@ internal sealed partial class CaptureWindow : Window
             if (removeButton != null) removeButton.IsEnabled = marks.Count > 0;
             return;
         }
+        if (tool == Tool.None && selectedMark == null && parameters.Visibility == Visibility.Visible)
+            parameters.Visibility = Visibility.Collapsed;
         surface.InvalidateVisual();
         if (undoButton != null)
             undoButton.IsEnabled = history.Count > 0;
