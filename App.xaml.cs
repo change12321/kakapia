@@ -100,7 +100,13 @@ public partial class App : Application
         showWait = ThreadPool.RegisterWaitForSingleObject(showEvent,
             (_, _) => Dispatcher.BeginInvoke(ShowDashboard), null, Timeout.Infinite, false);
         string messageWindow = hostedStartup == null ? "kakapiaHotkey" : $"kakapia.Worker.{Environment.ProcessId}";
-        messages = new HwndSource(new HwndSourceParameters(messageWindow) { ParentWindow = new IntPtr(-3) });
+        // A default HwndSource includes WS_VISIBLE and can take foreground on a cold hotkey launch.
+        messages = new HwndSource(new HwndSourceParameters(messageWindow)
+        {
+            ParentWindow = new IntPtr(-3), // HWND_MESSAGE
+            WindowStyle = 0,
+            ExtendedWindowStyle = 0x08000000 // WS_EX_NOACTIVATE
+        });
         try
         {
             Settings = loadingSettings.GetAwaiter().GetResult();
