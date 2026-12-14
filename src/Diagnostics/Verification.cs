@@ -837,6 +837,9 @@ internal sealed partial class CaptureWindow
             var box = window.NewMark(new Point(700, 300));
             box.Points.Add(new Point(820, 380));
             window.marks.Add(box);
+            if (window.HitTest(new Point(760, 340)) != null || window.HitTest(new Point(700, 340)) != box)
+                throw new InvalidOperationException("空心框内部应允许继续绘图，边线应可拖动。");
+            log.AppendLine("空心框内部绘图和边线命中通过");
             window.SelectTool(Tool.None);
             if (window.HitTest(new Point(760, 340)) != box)
                 throw new InvalidOperationException("标注命中测试失败，无法选中已有标注。");

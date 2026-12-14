@@ -700,6 +700,14 @@ internal sealed partial class CaptureWindow : Window
         var bounds = MarkBounds(mark);
         if (!bounds.Contains(point))
             return false;
+        if (tool != Tool.None && !mark.Filled && mark.Tool is Tool.Rectangle or Tool.Ellipse)
+        {
+            var r = Bounds(mark.Points);
+            Geometry outline = mark.Tool == Tool.Rectangle
+                ? new RectangleGeometry(r, mark.Radius, mark.Radius)
+                : new EllipseGeometry(r);
+            return outline.StrokeContains(new Pen(Brushes.Black, mark.Thickness + 8), point);
+        }
         if (mark.Tool is Tool.Pen or Tool.Line or Tool.Arrow or Tool.Highlight)
         {
             double limit = Math.Max(9, mark.Thickness + 5);

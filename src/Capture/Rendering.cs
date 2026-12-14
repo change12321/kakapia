@@ -18,7 +18,7 @@ internal sealed partial class CaptureWindow
         private static readonly Pen OutlinePen = FrozenPen(Color.FromArgb(150, 92, 128, 255), 2);
         private static readonly Pen GuidePen = FrozenPen(Color.FromArgb(70, 255, 255, 255), 1);
         private DrawingGroup? idleHint;
-        private Size hintSize;
+        private Rect idleArea;
         private static readonly Typeface SizeFace = new("Segoe UI Variable Text");
         private static readonly Brush SizeBackground = Solid(0x28, 0x34, 0x45);
         private static readonly GlyphTypeface? LabelFont = SizeFace.TryGetGlyphTypeface(out var font) ? font : null;
@@ -27,7 +27,33 @@ internal sealed partial class CaptureWindow
         private (double Width, double Height, double Ratio) lastSize;
         private DrawingGroup? actionHint;
         private bool hintForMark;
-        private double hintWidth;
+        private Rect actionArea;
+        private readonly System.Windows.Forms.Screen[] screens = System.Windows.Forms.Screen.AllScreens;
+
+        private Rect HintArea()
+        {
+            var local = new Rect(RenderSize);
+            if (owner.applyPin != null || ActualWidth <= 0 || ActualHeight <= 0) return local;
+            var desktop = owner.frame.Bounds;
+            double sx = ActualWidth / desktop.Width, sy = ActualHeight / desktop.Height;
+            var selection = owner.selection;
+            var cursor = System.Windows.Forms.Cursor.Position;
+            var anchor = selection.IsEmpty
+                ? new Point((cursor.X - desktop.Left) * sx, (cursor.Y - desktop.Top) * sy)
+                : new Point(selection.Left + selection.Width / 2, selection.Top + selection.Height / 2);
+            double best = -1;
+            Rect result = local;
+            foreach (var screen in screens)
+            {
+                var b = screen.Bounds;
+                var rect = new Rect((b.Left - desktop.Left) * sx, (b.Top - desktop.Top) * sy, b.Width * sx, b.Height * sy);
+                var overlap = Rect.Intersect(rect, selection);
+                double score = overlap.IsEmpty ? 0 : overlap.Width * overlap.Height;
+                if (rect.Contains(anchor)) return rect;
+                if (score > best) { best = score; result = rect; }
+            }
+            return result;
+        }
 
         private static Pen FrozenPen(Color color, double width)
         {
@@ -78,12 +104,13 @@ internal sealed partial class CaptureWindow
                 }
                 if (highlight.IsEmpty)
                 {
-                    if (idleHint == null || hintSize != RenderSize)
+                    var area = HintArea();
+                    if (idleHint == null || idleArea != area)
                     {
                         idleHint = new DrawingGroup();
-                        using (var drawing = idleHint.Open()) DrawIdleHint(drawing);
+                        using (var drawing = idleHint.Open()) DrawIdleHint(drawing, area);
                         idleHint.Freeze();
-                        hintSize = RenderSize;
+                        idleArea = area;
                     }
                     dc.DrawDrawing(idleHint);
                 }
@@ -124,8 +151,10 @@ internal sealed partial class CaptureWindow
             if (owner.toast is { } message)
             {
                 var toastText = Text(message, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 13, Brushes.White);
-                double tx = (ActualWidth - toastText.Width) / 2;
-                double ty = ActualHeight - 74;
+                var area = HintArea();
+                toastText.MaxTextWidth = Math.Max(1, area.Width - 64);
+                double tx = area.Left + (area.Width - toastText.Width) / 2;
+                double ty = area.Bottom - toastText.Height - 64;
                 dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(235, 28, 34, 45)), null,
                     new Rect(tx - 16, ty - 9, toastText.Width + 32, toastText.Height + 18), 10, 10);
                 dc.DrawText(toastText, new Point(tx, ty));
@@ -171,14 +200,15 @@ internal sealed partial class CaptureWindow
                 dc.DrawText(busyLabel, new Point(bx, by));
             }
 
-            if (!owner.dragging && owner.active == null && selection.Top > 64)
+            var monitor = HintArea();
+            if (!owner.dragging && owner.active == null && selection.Top > monitor.Top + 82 && owner.applyPin == null)
             {
-                if (actionHint == null || hintForMark != (owner.selectedMark != null) || hintWidth != ActualWidth)
+                if (actionHint == null || hintForMark != (owner.selectedMark != null) || actionArea != monitor)
                 {
                     hintForMark = owner.selectedMark != null;
-                    hintWidth = ActualWidth;
+                    actionArea = monitor;
                     actionHint = new DrawingGroup();
-                    using (var drawing = actionHint.Open()) DrawActionHint(drawing);
+                    using (var drawing = actionHint.Open()) DrawActionHint(drawing, monitor);
                     actionHint.Freeze();
                 }
                 dc.DrawDrawing(actionHint);
@@ -201,15 +231,16 @@ internal sealed partial class CaptureWindow
                 advances, null, null, null, null, null, null);
         }
 
-        private void DrawActionHint(DrawingContext dc)
+        private void DrawActionHint(DrawingContext dc, Rect area)
         {
             string hint = owner.selectedMark != null
                 ? "拖动移动 · 方向键微调 · Delete 删除 · 选中后再点一下改文字"
                 : "滚动长截图：框选后滚轮往下滚 · Enter 复制 · Ctrl+S 保存 · Ctrl+Z 撤销";
             var hintText = Text(hint, new Typeface("Segoe UI Variable Text, Microsoft YaHei UI"), 12,
                 new SolidColorBrush(Color.FromArgb(240, 255, 255, 255)));
-            double hx = (ActualWidth - hintText.Width) / 2;
-            double hy = 14;
+            hintText.MaxTextWidth = Math.Max(1, area.Width - 60);
+            double hx = area.Left + (area.Width - hintText.Width) / 2;
+            double hy = area.Top + 28;
             var hintFrame = new Rect(hx - 14, hy - 7, hintText.Width + 28, hintText.Height + 14);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(228, 26, 32, 43)),
                 new Pen(new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)), 1), hintFrame, 9, 9);
@@ -217,7 +248,7 @@ internal sealed partial class CaptureWindow
         }
 
         /// <summary>还没框选时的顶部说明卡：标题 + 一句提示 + 两个键帽。</summary>
-        private void DrawIdleHint(DrawingContext dc)
+        private void DrawIdleHint(DrawingContext dc, Rect area)
         {
             string subtitle = owner.initialMode switch
             {
@@ -233,8 +264,8 @@ internal sealed partial class CaptureWindow
                 new SolidColorBrush(Color.FromArgb(198, 255, 255, 255)));
             double width = Math.Max(title.Width, note.Width) + 44;
             double height = 94;
-            double x = Math.Round((ActualWidth - width) / 2);
-            double y = Math.Max(26, Math.Round(ActualHeight * .13));
+            double x = Math.Round(area.Left + (area.Width - width) / 2);
+            double y = area.Top + 24;
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(238, 20, 24, 32)),
                 new Pen(new SolidColorBrush(Color.FromArgb(72, 255, 255, 255)), 1), new Rect(x, y, width, height), 14, 14);
             dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(255, 93, 107, 232)), null, new Point(x + 23, y + 25), 4, 4);

@@ -1680,7 +1680,7 @@ internal partial class Dashboard : Window
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+            // StreamSource has no URI cache key. IgnoreImageCache would try to remove a null key.
             using var input = File.OpenRead(file.FullName);
             var decoder = BitmapDecoder.Create(input, BitmapCreateOptions.DelayCreation, BitmapCacheOption.OnDemand);
             var frame = decoder.Frames[0];
