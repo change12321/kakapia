@@ -67,6 +67,16 @@ static BOOL starts_minimized(void)
     return fields == 1 && show == 0;
 }
 
+static BOOL keep_ready(void)
+{
+    FILE *config = open_bindings();
+    if (!config) return TRUE;
+    unsigned mode = 2;
+    int ok = fscanf(config, "%*u %*u %*u %*u %*u %*u %*u %*u %*u %u", &mode);
+    fclose(config);
+    return ok != 1 || mode > 1;
+}
+
 static void register_hotkeys(void)
 {
     UINT modifiers[4] = {MOD_CONTROL | MOD_ALT, MOD_ALT, MOD_ALT, MOD_ALT};
@@ -339,6 +349,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, wchar_t *parameters,
 
     if (request == Capture || from_login)
         run_command(request);
+    else if (from_tray && keep_ready()) start_worker(L"--hosted warm");
     else if (from_tray) {
         // Never load WPF just to rebuild a missing cache at sign-in.
         if (GetFileAttributesW(bindings_path) == INVALID_FILE_ATTRIBUTES &&
@@ -351,7 +362,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, wchar_t *parameters,
         // The worker will write the current cache after the first interactive command.
         prepare_paths();
     } else if (starts_minimized()) {
-        register_hotkeys();
+        if (keep_ready()) start_worker(L"--hosted warm");
+        else register_hotkeys();
     } else {
         start_worker(L"--hosted start");
     }

@@ -57,6 +57,7 @@ internal sealed record DesktopSettings
     public string TranslationDomain { get; init; } = TranslationDomains.General;
     public string? ScreenTranslationService { get; init; }
     public string? SourceLanguage { get; init; }
+    public int PerformanceMode { get; init; } = 2;
     public bool OpenDashboard { get; init; } = true;
     /// <summary>界面主题：dark / light。默认沿用原来的深色。</summary>
     public string Theme { get; init; } = "dark";

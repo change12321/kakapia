@@ -83,7 +83,7 @@ internal static class SelectedText
         RequireTarget(target, true);
         if (!inspections.Wait(0))
             throw new InvalidOperationException("仍在检查原窗口，请稍后重试。");
-        using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(1200));
+        using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(readText ? 250 : 900));
         var stop = timeout.Token;
         var read = Task.Run(() =>
         {
@@ -99,6 +99,13 @@ internal static class SelectedText
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             _ = read.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+            // A slow TextPattern must not bypass the separate password / focus check.
+            if (readText)
+            {
+                await InspectAsync(target, readText: false);
+                RequireTarget(target);
+                return null;
+            }
             throw new InvalidOperationException("原应用响应超时，未执行复制，请重试。");
         }
     }
@@ -151,8 +158,30 @@ internal static class SelectedText
         return null;
     }
 
+    // A physical Ctrl+C can work even when Windows blocks synthetic input.
+    private static bool? Elevated(uint pid)
+    {
+        using var process = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+        if (process.IsInvalid || !OpenProcessToken(process, 8, out var token)) return null;
+        using (token)
+            return GetTokenInformation(token, 20, out int elevation, sizeof(int), out _)
+                ? elevation != 0 : null;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("advapi32.dll")]
+    private static extern bool OpenProcessToken(Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint access,
+        out Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token);
+    [DllImport("advapi32.dll")]
+    private static extern bool GetTokenInformation(Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token,
+        int kind, out int value, int length, out int returned);
+
     internal static async Task<string> CopyAsync(Target target, bool strictFocus)
     {
+        RequireTarget(target, strictFocus);
+        if (strictFocus && Elevated(target.Process) == true && Elevated((uint)Environment.ProcessId) == false)
+            throw new InvalidOperationException("目标窗口以管理员权限运行，无法自动替换。请手动复制到翻译窗口。");
         await WaitForKeysAsync();
         await InspectAsync(target, readText: false);
         return await CopyAfterReleaseAsync(target, strictFocus);
@@ -170,15 +199,16 @@ internal static class SelectedText
         RequireTarget(target, true);
         uint baseline = GetClipboardSequenceNumber();
         SendChord('C');
-        for (int i = 0; i < (strictFocus ? 25 : 50); i++)
+        for (int i = 0; i < 55; i++)
         {
-            await Task.Delay(i < 5 ? 12 : 25);
+            await Task.Delay(i < 5 ? 10 : 20);
             uint changed = GetClipboardSequenceNumber();
             if (changed == baseline)
             {
                 if (strictFocus) RequireTarget(target);
-                else if (i == 23)
+                if (i == 15)
                 {
+                    await WaitForKeysAsync();
                     await InspectAsync(target, readText: false);
                     RequireTarget(target, true);
                     if (GetClipboardSequenceNumber() == baseline) SendChord((char)0x2D); // Ctrl+Insert
@@ -200,19 +230,26 @@ internal static class SelectedText
                 }
                 RequireTarget(target, strictFocus);
                 string text = "";
-                for (int attempt = 0; attempt < 8; attempt++)
+                for (int attempt = 0; attempt < 20; attempt++)
                 {
                     if (GetClipboardOwner() != owner)
                         throw new InvalidOperationException("剪贴板内容已更新，已取消取词。");
                     uint before = GetClipboardSequenceNumber();
                     try { text = Clipboard.GetText(); }
-                    catch (COMException) when (attempt < 7) { text = ""; }
+                    catch (COMException) when (attempt < 19) { text = ""; }
                     uint after = GetClipboardSequenceNumber();
-                    if (GetClipboardOwner() != owner || (after != changed && (strictFocus || writer != target.Process)))
+                    if (GetClipboardOwner() != owner || (after != changed && writer != target.Process))
                         throw new InvalidOperationException("剪贴板内容已更新，已取消取词。");
                     // Delayed rendering can advance the sequence while GetText is reading.
                     changed = after;
-                    if (after == before && text.Length > 0) break;
+                    if (after == before && text.Length > 0)
+                    {
+                        if (!strictFocus) break;
+                        await Task.Delay(25);
+                        if (GetClipboardOwner() != owner)
+                            throw new InvalidOperationException("剪贴板内容已更新，已取消取词。");
+                        if (GetClipboardSequenceNumber() == after) break;
+                    }
                     text = "";
                     await Task.Delay(25);
                 }
@@ -227,7 +264,7 @@ internal static class SelectedText
                     Restore(previous, changed);
             }
         }
-        throw new InvalidOperationException("没有读到选中的文字。请先选择可复制的文本。");
+        throw new InvalidOperationException("原应用未响应复制，请重新选中文字后再试。");
     }
 
     internal static async Task PasteAsync(Target target, string original, string result)
@@ -270,12 +307,12 @@ internal static class SelectedText
 
     private static async Task WaitForKeysAsync()
     {
-        for (int i = 0; i < 80; i++)
+        for (int i = 0; i < 190; i++)
         {
             if ((GetAsyncKeyState(0x10) & 0x8000) == 0 && (GetAsyncKeyState(0x11) & 0x8000) == 0
                 && (GetAsyncKeyState(0x12) & 0x8000) == 0)
                 return;
-            await Task.Delay(24);
+            await Task.Delay(10);
         }
         throw new InvalidOperationException("请松开快捷键后重试。");
     }

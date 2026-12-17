@@ -44,7 +44,14 @@ internal static class ResultWindows
                 int count = closed;
                 closed = 0;
                 // Return cold resident pages only after a batch of closes while the app is in the background.
-                if ((!trimWhenInactive && count < 3) || Environment.TickCount64 < nextTrim || Application.Current == null) return;
+                if (Application.Current == null) return;
+                if (!System.Linq.Enumerable.Any(System.Linq.Enumerable.Cast<Window>(Application.Current.Windows), w => w.IsVisible))
+                {
+                    // The translation worker can stay warm briefly after its last window closes.
+                    EmptyWorkingSet(new IntPtr(-1));
+                    return;
+                }
+                if ((!trimWhenInactive && count < 3) || Environment.TickCount64 < nextTrim) return;
                 trimWhenInactive = true;
                 foreach (Window other in Application.Current.Windows)
                     if (other.IsActive || other.Topmost || other is CaptureWindow) return;

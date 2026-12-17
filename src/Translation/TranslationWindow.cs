@@ -103,7 +103,7 @@ internal sealed class TranslationWindow : Window
     private SelectedText.Target? originalTarget;
     private string? selectedOriginal;
 
-    internal TranslationWindow(App app)
+    internal TranslationWindow(App app, bool forSelection = false)
     {
         this.app = app;
         reader = new ReadAloud(Dispatcher);
@@ -126,7 +126,7 @@ internal sealed class TranslationWindow : Window
         FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI");
 
         BuildUi();
-        RenderResults();
+        if (!forSelection) RenderResults();
         System.Windows.Shell.WindowChrome.SetWindowChrome(this, new System.Windows.Shell.WindowChrome
         {
             CaptionHeight = 0, GlassFrameThickness = new Thickness(0),
@@ -153,7 +153,7 @@ internal sealed class TranslationWindow : Window
         {
             if (e.Key != Key.Escape) return;
             e.Handled = true;
-            if (pending != null) Cancel(); else Close();
+            if (pending != null) Cancel(); else Dismiss();
         };
     }
 
@@ -322,7 +322,7 @@ internal sealed class TranslationWindow : Window
         tools.Children.Add(DomainButton());
         tools.Children.Add(IconButton(0xEB20, "服务设置", app.ShowTranslationSettings));
         tools.Children.Add(IconButton(LightTheme ? 0xEB30 : 0xEAF8, LightTheme ? "切换深色" : "切换浅色", ToggleTheme));
-        tools.Children.Add(IconButton(0xEB55, "关闭  Esc", Close));
+        tools.Children.Add(IconButton(0xEB55, "关闭  Esc", Dismiss));
         Grid.SetColumn(tools, 2);
         bar.Children.Add(tools);
         return bar;
@@ -825,6 +825,36 @@ internal sealed class TranslationWindow : Window
     }
     // ---------- 翻译流程 ----------
 
+    private static readonly Dictionary<string, (string Text, long Until)> memo = new();
+    private static int revision;
+    internal static void ClearMemo() { memo.Clear(); revision++; }
+
+    internal static void ExpireMemo()
+    {
+        if (memo.Count == 0) return;
+        foreach (var item in memo)
+            if (item.Value.Until <= Environment.TickCount64) memo.Remove(item.Key);
+    }
+
+    private void Dismiss()
+    {
+        if (pending != null || Topmost || OwnedWindows.Count > 0 || !app.Park(this))
+        {
+            Close();
+            return;
+        }
+        reader.Stop();
+        originalTarget = null;
+        selectedOriginal = null;
+        inputText = "";
+        results.Clear();
+        input.IsUndoEnabled = false;
+        input.Clear();
+        input.IsUndoEnabled = true;
+        status.Text = "";
+        RenderResults();
+    }
+
     internal void TranslateSelection(string value, SelectedText.Target? target)
     {
         Cancel();
@@ -912,6 +942,21 @@ internal sealed class TranslationWindow : Window
             TargetLanguage = TranslationLanguages.Normalize(targetLang)
         };
         var settings = state.Choice.Apply(defaults);
+        int generation = revision;
+        string? key = null;
+        if (snapshot != null && settings.PerformanceMode != 0 && state.Original.Length <= 4096 && app.HostedForReuse)
+        {
+            var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { state.Choice.Id, settings.ApiBase,
+                settings.ChatModel, settings.SourceLanguage, settings.TargetLanguage, settings.TranslationDomain, state.Original });
+            key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+            if (memo.TryGetValue(key, out var hit) && hit.Until > Environment.TickCount64)
+            {
+                state.Text = hit.Text;
+                state.Detail = "本次会话缓存";
+                UpdateCard(state);
+                return;
+            }
+        }
         var watch = Stopwatch.StartNew();
         state.Text = "";
         state.Back = null;
@@ -919,11 +964,21 @@ internal sealed class TranslationWindow : Window
         UpdateCard(state);
         try
         {
+            void Partial(string value) => Dispatcher.InvokeAsync(() =>
+            {
+                if (!token.IsCancellationRequested && state.Detail == "正在翻译…" && cards.TryGetValue(state, out var view))
+                    view.Output.Text = value;
+            });
             string? backup = null;
             string translated = shared != null && state.Choice.Id == defaults.FallbackService
                 ? await shared.Value
-                : await RemoteServices.TranslateSelectedAsync(settings, state.Original, token, name => backup = name, shared, defaults);
+                : await RemoteServices.TranslateSelectedAsync(settings, state.Original, token, name => backup = name, shared, defaults, Partial);
             token.ThrowIfCancellationRequested();
+            if (key != null && backup == null && generation == revision && translated.Length <= 8192)
+            {
+                if (memo.Count >= 32) memo.Remove(memo.Keys.First());
+                memo[key] = (translated, Environment.TickCount64 + 120000);
+            }
             state.Text = translated;
             state.Detail = (backup == null ? "" : $"备用 · {backup} · ") + $"{watch.Elapsed.TotalSeconds:0.00} 秒";
         }
@@ -1038,7 +1093,7 @@ internal sealed class TranslationWindow : Window
             else if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                if (pending != null) Cancel(); else Close();
+                if (pending != null) Cancel(); else Dismiss();
             }
         };
         return box;

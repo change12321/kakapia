@@ -272,6 +272,7 @@ internal partial class Dashboard : Window
         FolderPath.Text = settings.SaveDirectory;
         SavePathText.Text = Shorten(settings.SaveDirectory);
         StartupDashboard.IsChecked = settings.OpenDashboard;
+        SettingsElement<RadioButton>($"Performance{Math.Clamp(settings.PerformanceMode, 0, 2)}").IsChecked = true;
         if (page == Page.Settings && PageRegular.Visibility == Visibility.Visible)
             RefreshRegularStatus();
         NavRegular.Tag = settings.VirtualKey == 0 ? "未设置" : settings.Shortcut;
@@ -1842,6 +1843,14 @@ internal partial class Dashboard : Window
             picker.InitialDirectory = app.Settings.SaveDirectory;
         if (picker.ShowDialog(this) == true)
             Safely(() => app.UpdateSettings(app.Settings with { SaveDirectory = picker.FolderName, SaveDirectoryChosen = true }));
+    }
+
+    private void PerformanceChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out int mode)
+            || mode == app.Settings.PerformanceMode) return;
+        Safely(() => app.UpdateSettings(app.Settings with { PerformanceMode = mode }));
+        SettingsElement<RadioButton>($"Performance{Math.Clamp(app.Settings.PerformanceMode, 0, 2)}").IsChecked = true;
     }
 
     private void ToggleStartup(object sender, RoutedEventArgs e)

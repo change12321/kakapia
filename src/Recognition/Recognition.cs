@@ -43,6 +43,7 @@ internal sealed partial class CaptureWindow
             var handle = new System.Windows.Interop.WindowInteropHelper(card.Window).EnsureHandle();
             SetWindowPos(handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0010 | 0x0004);
         }
+        ((App)Application.Current).AllowShortReuse(card.Window);
         card.Window.Show();
     }
     private sealed record TextBoxResult(string Value, double X, double Y, double Width, double Height);
@@ -96,7 +97,7 @@ internal sealed partial class CaptureWindow
             TextBoxResult[][] rows = [];
             string recognized;
             string engineName;
-            if (settings.Ocr == OcrBackend.Paddle)
+            if (settings.Ocr == OcrBackend.Paddle || (imageTranslation && settings.Ocr == OcrBackend.Vision))
             {
                 var blocks = await Task.Run(() => DetectText(image));
                 if (blocks.Length == 0)
@@ -978,6 +979,7 @@ internal sealed partial class CaptureWindow
                 Recognize(retryMode);
             }));
         card.Actions.Children.Add(CardAction("关闭", () => card.Window.Close(), primary: true));
+        ((App)Application.Current).AllowShortReuse(card.Window);
         card.Window.Show();
     }
 

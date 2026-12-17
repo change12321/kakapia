@@ -247,14 +247,14 @@ internal static class RemoteServices
 
     // ---------- 实际调用 ----------
 
-    internal static Task<string> TranslateAsync(DesktopSettings settings, string text) => settings.Translator switch
+    internal static Task<string> TranslateAsync(DesktopSettings settings, string text, Action<string>? progress = null) => settings.Translator switch
     {
         TranslateBackend.OpenAI => ChatAsync(settings, settings.ChatModel,
             new object[]
             {
                 new { role = "system", content = TranslatePrompt(settings) },
                 new { role = "user", content = text }
-            }, "翻译接口", "文本模型"),
+            }, "翻译接口", "文本模型", progress),
         TranslateBackend.DeepL => DeepLAsync(settings, text),
         TranslateBackend.MyMemory => MyMemoryAsync(settings, text),
         TranslateBackend.TencentCloud => Cloud.TencentTranslate(settings, text),
@@ -317,10 +317,10 @@ internal static class RemoteServices
 
     internal static async Task<string> TranslateSelectedAsync(DesktopSettings settings, string text,
         CancellationToken cancellation = default, Action<string>? onFallback = null,
-        Lazy<Task<string>>? sharedFallback = null, DesktopSettings? defaults = null)
+        Lazy<Task<string>>? sharedFallback = null, DesktopSettings? defaults = null, Action<string>? progress = null)
     {
         cancellation.ThrowIfCancellationRequested();
-        try { return await TranslateOnce(settings, text, cancellation).ConfigureAwait(false); }
+        try { return await TranslateOnce(settings, text, cancellation, progress).ConfigureAwait(false); }
         catch (Exception primary) when (!cancellation.IsCancellationRequested && !string.IsNullOrEmpty(settings.FallbackService))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -343,13 +343,13 @@ internal static class RemoteServices
         }
     }
 
-    private static async Task<string> TranslateOnce(DesktopSettings settings, string text, CancellationToken cancellation)
+    private static async Task<string> TranslateOnce(DesktopSettings settings, string text, CancellationToken cancellation, Action<string>? progress = null)
     {
         var previous = requestCancellation.Value;
         requestCancellation.Value = cancellation;
         try
         {
-            string result = await TranslateAsync(settings, text).ConfigureAwait(false);
+            string result = await TranslateAsync(settings, text, progress).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(result))
                 throw new InvalidOperationException($"{TranslatorName(settings.Translator)} 返回了空译文。");
@@ -507,7 +507,7 @@ internal static class RemoteServices
     }
 
     private static async Task<string> ChatAsync(DesktopSettings settings, string model, object messages,
-        string what, string modelField)
+        string what, string modelField, Action<string>? progress = null)
     {
         string baseUrl = settings.ApiBase.Trim();
         bool hasKey = settings.ApiKey.Trim().Length > 0;
@@ -520,12 +520,14 @@ internal static class RemoteServices
         if (model.Trim().Length == 0)
             throw new InvalidOperationException($"「设置 → 自定义 API」还缺 {modelField}，填好后重试。");
 
-        string json = JsonSerializer.Serialize(new Dictionary<string, object>
+        var payload = new Dictionary<string, object>
         {
             ["model"] = model.Trim(),
             ["temperature"] = 0.2,
             ["messages"] = messages
-        });
+        };
+        if (progress != null) payload["stream"] = true;
+        string json = JsonSerializer.Serialize(payload);
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint(baseUrl))
         {
             Content = new StringContent(json, new UTF8Encoding(false), "application/json")
@@ -537,9 +539,38 @@ internal static class RemoteServices
         int status;
         try
         {
-            using var response = await Http.SendAsync(request, RequestCancellation).ConfigureAwait(false);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(RequestCancellation);
+            limit.CancelAfter(Http.Timeout);
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
             status = (int)response.StatusCode;
-            body = await response.Content.ReadAsStringAsync(RequestCancellation).ConfigureAwait(false);
+            if (progress != null && status is 400 or 422)
+                return await ChatAsync(settings, model, messages, what, modelField).ConfigureAwait(false);
+            if (progress != null && response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType == "text/event-stream")
+            {
+                using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false));
+                var output = new StringBuilder();
+                long next = 0;
+                while (await reader.ReadLineAsync(limit.Token).ConfigureAwait(false) is { } line)
+                {
+                    if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                    var data = line[5..].Trim();
+                    if (data == "[DONE]") return output.ToString().Trim();
+                    if (data.Length == 0) continue;
+                    using var chunk = JsonDocument.Parse(data);
+                    if (!chunk.RootElement.TryGetProperty("choices", out var items) || items.GetArrayLength() == 0) continue;
+                    var item = items[0];
+                    if (item.TryGetProperty("delta", out var delta)) output.Append(ReadContent(delta));
+                    if (item.TryGetProperty("finish_reason", out var end) && end.ValueKind == JsonValueKind.String)
+                        return output.ToString().Trim();
+                    if (output.Length > 0 && Environment.TickCount64 >= next)
+                    {
+                        progress(output.ToString());
+                        next = Environment.TickCount64 + 60;
+                    }
+                }
+                throw new IOException("流式翻译中断，请重试。");
+            }
+            body = await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {

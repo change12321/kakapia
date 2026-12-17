@@ -84,6 +84,12 @@ public partial class App : Application
             return;
         }
 
+        // Only the explicit capture hotkey may sample desktop pixels during startup.
+        if (hostedStartup == "1")
+        {
+            var bounds = Forms.SystemInformation.VirtualScreen;
+            firstFrame = Task.Run(() => new DesktopFrame(bounds, DesktopFrame.Read(bounds)));
+        }
         // Read and decrypt the settings while the UI thread prepares the native message window.
         var loadingSettings = Task.Run(() =>
         {
@@ -182,6 +188,8 @@ public partial class App : Application
         dashboard.Activate();
     }
 
+    private Task<DesktopFrame>? firstFrame;
+
     internal void BeginCapture() => BeginCapture(CaptureMode.Standard);
 
     internal async void BeginCapture(CaptureMode mode) => await BeginCaptureAsync(mode);
@@ -224,13 +232,18 @@ public partial class App : Application
                 }
             }
             var bounds = screen?.Bounds ?? Forms.SystemInformation.VirtualScreen;
-            var pixels = Task.Run(() => DesktopFrame.Read(bounds));
+            var startup = firstFrame;
+            firstFrame = null;
+            var pixels = startup ?? Task.Run(() => new DesktopFrame(bounds, DesktopFrame.Read(bounds)));
             var targets = mode == CaptureMode.FullTranslation ? null : WindowTargets.Read(bounds);
-            var overlay = new CaptureWindow(new DesktopFrame(bounds, await pixels), mode, targets: targets);
+            var frame = await pixels;
+            if (frame.Bounds != bounds) frame = await Task.Run(() => new DesktopFrame(bounds, DesktopFrame.Read(bounds)));
+            var overlay = new CaptureWindow(frame, mode, targets: targets);
             capture = overlay;
             overlay.Closed += (_, _) =>
             {
                 capture = null;
+                KeepWarm();
                 if (!overlay.ContinuesInMediaWindow)
                     RestoreDashboard();
             };
@@ -347,8 +360,17 @@ public partial class App : Application
             }
             if (action == TranslationAction.Selection)
             {
-                var (text, source) = await SelectedText.ReadSelectionAsync();
-                ShowTranslationWindow(selection: text, target: source, display: display);
+                var read = SelectedText.ReadSelectionAsync();
+                // Prepare controls while UI Automation reads the source. Do not create an HWND yet.
+                TranslationWindow? prepared = null;
+                try
+                {
+                    if (!read.IsCompleted) prepared = TakeWindow(true);
+                    var (text, source) = await read;
+                    ShowTranslationWindow(selection: text, target: source, display: display, prepared: prepared);
+                    prepared = null;
+                }
+                finally { prepared?.Close(); }
                 return;
             }
 
@@ -367,7 +389,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (action == TranslationAction.Selection)
+            if (action is TranslationAction.Selection or TranslationAction.Replace)
                 ShowTranslationNotice(ex.Message);
             else
                 MessageBox.Show(ex.Message, "kakapia · " + title);
@@ -437,13 +459,16 @@ public partial class App : Application
     }
 
     internal TranslationWindow ShowTranslationWindow(bool activate = true, string? selection = null,
-        SelectedText.Target? target = null, Forms.Screen? display = null)
+        SelectedText.Target? target = null, Forms.Screen? display = null, TranslationWindow? prepared = null)
     {
         // Re-resolve the device after asynchronous text acquisition (dock / DPI changes).
         var area = (display == null ? TranslationDisplay() :
             Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == display.DeviceName)
                 ?? TranslationDisplay()).WorkingArea;
-        var window = new TranslationWindow(this) { ShowActivated = activate, WindowStartupLocation = WindowStartupLocation.Manual };
+        var window = prepared ?? TakeWindow(selection != null);
+        window.ShowActivated = activate;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.WindowState = WindowState.Normal;
         double scale = CaptureWindow.MonitorDpi(area) / 96.0;
         var open = Windows.OfType<TranslationWindow>()
             .Where(other => other != window && other.IsVisible && other.WindowState != WindowState.Minimized)
@@ -453,13 +478,15 @@ public partial class App : Application
         window.MinHeight = Math.Min(window.MinHeight, bounds.Height / scale);
         window.Width = bounds.Width / scale;
         window.Height = bounds.Height / scale;
+        if (selection != null) window.TranslateSelection(selection, target);
         // Position the hidden HWND in physical desktop pixels, including negative monitor origins.
         var handle = new WindowInteropHelper(window).EnsureHandle();
         const uint noActivateOrZOrder = 0x0010 | 0x0004;
         if (!SetWindowPos(handle, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height, noActivateOrZOrder))
             window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        if (selection != null) window.TranslateSelection(selection, target);
-        if (activate)
+
+        bool reused = window.IsLoaded;
+        if (activate && !reused)
         {
             var previous = SelectedText.Foreground().Window;
             bool activated = false;
@@ -476,6 +503,7 @@ public partial class App : Application
             }
         }
         window.Show();
+        if (activate && reused) window.Activate();
         if (activate && SelectedText.Foreground().Window != handle)
             SetForegroundWindow(handle);
         return window;
@@ -581,9 +609,18 @@ public partial class App : Application
             throw;
         }
         Settings = proposed;
+        if (proposed.PerformanceMode != original.PerformanceMode || proposed.Ocr != original.Ocr)
+            ConfigureSpeed();
+        else if (spare != null)
+        {
+            var stale = spare;
+            spare = null;
+            stale.Close();
+        }
+        TranslationWindow.ClearMemo();
         if (original.WordLookup != proposed.WordLookup)
             foreach (var window in Windows.OfType<TranslationWindow>().ToArray()) window.SyncLookup();
-        if (hostedIdleTimer != null && (hotkeyChanged || proposed.TranslationHotkeys != original.TranslationHotkeys
+        if (hostedIdleTimer != null && (hotkeyChanged || proposed.PerformanceMode != original.PerformanceMode || proposed.TranslationHotkeys != original.TranslationHotkeys
             || !proposed.OpenDashboard || proposed.OpenDashboard != original.OpenDashboard))
             WriteHostedBindings();
         UpdateTrayText();
