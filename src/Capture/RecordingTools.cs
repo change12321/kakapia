@@ -51,6 +51,7 @@ internal sealed partial class CaptureWindow
                 area.Width, area.Height, 0x0010);
             if (gif) ExcludeControlFromCapture(overlay);
             capture.recordingTools = this;
+            lensArea=area;
             StartInputFeedback();
         }
 

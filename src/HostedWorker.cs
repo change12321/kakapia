@@ -129,6 +129,7 @@ public partial class App
             case 5: ShowDashboard(); break;
             case 6: OpenFolder(); break;
             case 7: Shutdown(); break;
+            case 8: ShowDashboard(); dashboard?.ShowLibrary(); break;
         }
     }
 

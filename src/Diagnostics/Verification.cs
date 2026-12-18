@@ -306,8 +306,8 @@ internal sealed partial class CaptureWindow
             string themeFixture = Path.ChangeExtension(report, ".theme-settings.json");
             try
             {
-                new DesktopSettings { Theme = theme }.Save(themeFixture);
-                if (DesktopSettings.Read(themeFixture).Theme != theme)
+                new DesktopSettings { Theme = theme, AutoOpenQrLinks = true }.Save(themeFixture);
+                if (!DesktopSettings.Read(themeFixture).AutoOpenQrLinks || DesktopSettings.Read(themeFixture).Theme != theme)
                     throw new InvalidOperationException("主题设置未能保存和重新读取。");
             }
             finally { File.Delete(themeFixture); }
@@ -335,9 +335,9 @@ internal sealed partial class CaptureWindow
             log.AppendLine("开机启动：普通与静默命令、带空格路径通过");
             home.Show();
             home.UpdateLayout();
-            if (!home.HomePage.IsVisible || !home.HeroShortcut.Text.Contains("Ctrl+Alt+A"))
+            if (!home.HomePage.IsVisible || !(home.HeroShortcut.Text + home.CurrentShortcut.Text).Contains("Ctrl+Alt+A"))
                 throw new InvalidOperationException("主窗口未正确渲染截图首页。");
-            if (home.TranslationActionHost.Children.Count != 3
+            if (home.TranslationActionHost.Children.Count != 6
                 || DesktopSettings.DefaultTranslationHotkey(TranslationAction.Open).Label != "Alt+Q"
                 || DesktopSettings.DefaultTranslationHotkey(TranslationAction.Selection).Label != "Alt+W"
                 || DesktopSettings.DefaultTranslationHotkey(TranslationAction.Replace).Label != "Alt+E")
@@ -363,6 +363,21 @@ internal sealed partial class CaptureWindow
             if (!home.PageRegular.IsVisible || home.PageServices.IsVisible || home.PageApi.IsVisible
                 || home.PageAbout.IsVisible)
                 throw new InvalidOperationException("设置页默认只应显示「常规」子页。");
+            var oldWidth = home.Width;
+            var oldHeight = home.Height;
+            home.Width = home.MinWidth;
+            home.Height = home.MinHeight;
+            foreach (string section in new[] { "Keys", "Storage", "Qr", "Recording", "Capture" })
+            {
+                home.SwitchSettingsTab(section);
+                home.UpdateLayout();
+                if (home.PageRegular.IsVisible || home.SettingsRootForTest(section).IsVisible == false)
+                    throw new InvalidOperationException("设置分类显示失败 " + section);
+                RenderDashboard(home, Path.ChangeExtension(report, ".settings." + section + ".png"));
+            }
+            home.Width = oldWidth;
+            home.Height = oldHeight;
+            log.AppendLine("设置分类：最小窗口快捷键、保存与素材、二维码、录屏、截图导航通过");
             home.NavServices.IsChecked = true;
             home.UpdateLayout();
             if (!home.PageServices.IsVisible || home.PageRegular.IsVisible || home.NavServices.IsChecked != true)
@@ -371,6 +386,19 @@ internal sealed partial class CaptureWindow
                 || home.TranslateProviderGrid.Children.Count != RemoteServices.Providers(false).Count)
                 throw new InvalidOperationException("服务卡片数量和目录对不上。");
             RenderDashboard(home, Path.ChangeExtension(report, ".settings.services.png"));
+            if (home.TranslateProviderGrid.IsVisible || home.TargetLanguagePicker.IsVisible)
+                throw new InvalidOperationException("文字识别页混入翻译控件");
+            home.VerifyOptionFilter();
+            home.SwitchSettingsTab("Preferences");
+            home.UpdateLayout();
+            if (!home.TargetLanguagePicker.IsVisible || home.OcrProviderGrid.IsVisible || home.TranslateProviderGrid.IsVisible)
+                throw new InvalidOperationException("翻译偏好分组错误");
+            RenderDashboard(home, Path.ChangeExtension(report, ".settings.preferences.png"));
+            home.SwitchSettingsTab("TranslationServices");
+            home.UpdateLayout();
+            if (!home.TranslateProviderGrid.IsVisible || home.OcrProviderGrid.IsVisible || !home.TranslationServicesHost.IsVisible)
+                throw new InvalidOperationException("翻译服务分组错误");
+            log.AppendLine("文字识别、翻译服务、翻译偏好分组与控件可见性通过");
             // 实测状态的视觉：绿点能用、黄点这次没通，悬停看原因。
             home.PreviewProbe(new Dictionary<string, (bool, string)>
             {
@@ -426,12 +454,14 @@ internal sealed partial class CaptureWindow
                 throw new InvalidOperationException("关于页或版本信息位置错误。");
             home.UpdateLayout();
             RenderDashboard(home, Path.ChangeExtension(report, ".settings.privacy.png"));
+            home.VerifyMemoryCleanup();
+            log.AppendLine("关于页：清理内存缓存和重复点击通过");
             home.SwitchSettingsTab("Toolbar");
             home.UpdateLayout();
             if (!home.PageToolbar.IsVisible || home.PageAbout.IsVisible
                 || home.ToolbarOrderHost.Children.Count != ToolbarLayout.Order.Count(slot => !ToolbarLayout.IsHidden(slot.Id) && !ToolbarLayout.IsInMore(slot.Id)))
                 throw new InvalidOperationException("工具栏排序页没有列出全部按钮。");
-            foreach (string id in new[] { "table", "colorPicker", "qr", "saveAs", "copyImage", "regionOptions", "clearMarks" })
+            foreach (string id in new[] { "table", "colorPicker", "qr", "saveAs", "copyImage", "regionOptions", "clearMarks", "measure", "measureScale", "pixelZoom", "editOverlay", "arrangeMarks" })
                 if (!ToolbarLayout.Order.Any(slot => slot.Id == id))
                     throw new InvalidOperationException("工具栏缺少 " + id);
             var parsedWord = WordDictionary.Parse("""{"ec":{"word":[{"ukphone":"UK","usphone":"US","trs":[{"tr":[{"l":{"i":["n. 布局"]}}]}]}]}}""");
@@ -514,6 +544,23 @@ internal sealed partial class CaptureWindow
             if (!detected.Contains("CAPTURE", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("本地 OCR：" + detected);
             log.AppendLine("本地 OCR：" + detected);
+            var engineering = new DrawingVisual();
+            using (var dc = engineering.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.Black,null,new Rect(0,0,360,80));
+                dc.DrawText(Text("Dead load: FY=135KN",new Typeface("Segoe UI"),16,Brushes.Yellow),new Point(15,8));
+                dc.DrawText(Text("Power 45 kW",new Typeface("Segoe UI"),16,Brushes.Lime),new Point(15,42));
+            }
+            var drawing = new RenderTargetBitmap(360,80,96,96,PixelFormats.Pbgra32);
+            drawing.Render(engineering);
+            drawing.Freeze();
+            var engineeringRows = GroupLines(DetectText(drawing));
+            var readout = JoinRows(engineeringRows);
+            if (engineeringRows.Length != 2 || !readout.Contains("135") || !readout.Contains("45"))
+                throw new InvalidOperationException("深色工程图样例：" + readout);
+            log.AppendLine("深色工程图小字：" + readout.Replace(Environment.NewLine," / "));
+            var composed = ComposeTranslation(drawing,engineeringRows,["恒载: FY=135KN","功率 45 kW"]);
+            if (composed.PixelWidth != 360 || composed.PixelHeight != 80) throw new InvalidOperationException("翻译尺寸错误");
             VerifyNewCaptureTools(image, report, log);
             // 微信 OCR：用同一张样图真跑一次，验证 wco_data 里的 exe + mmmojo + 模型三件套齐活。
             // wco_data 属第三方组件、可以不随包分发；缺了就跳过这段，与运行时回退 PaddleOCR 的行为保持一致。
@@ -718,6 +765,15 @@ internal sealed partial class CaptureWindow
             for (int i = 0; i < qr.Pixels.Length; i += 4)
                 for (int c = 0; c < 3; c++) qr.Pixels[i + c] ^= 255;
             var inverted = BitmapSource.Create(qr.Width, qr.Height, 96, 96, PixelFormats.Bgra32, null, qr.Pixels, qr.Width * 4);
+            int opened = 0;
+            void Launch(Uri _) => opened++;
+            if (new DesktopSettings().AutoOpenQrLinks ||
+                TryOpenScan("https://example.org", false, Launch) ||
+                !TryOpenScan("https://example.org", true, Launch) ||
+                TryOpenScan("file:///C:/test", true, Launch) ||
+                TryOpenScan("hello", true, Launch) ||
+                TryOpenScan("https://example.org", true, _ => throw new InvalidOperationException()) ||
+                opened != 1) throw new InvalidOperationException("扫码直接打开策略错误");
             if (DecodeCode(inverted) != "kakapia fixture" ||
                 WebAddress(" www.example.com/a ")?.AbsoluteUri != "https://www.example.com/a" ||
                 WebAddress("file:///C:/test") != null || WebAddress("javascript:alert(1)") != null ||
@@ -840,6 +896,15 @@ internal sealed partial class CaptureWindow
             if (window.HitTest(new Point(760, 340)) != null || window.HitTest(new Point(700, 340)) != box)
                 throw new InvalidOperationException("空心框内部应允许继续绘图，边线应可拖动。");
             log.AppendLine("空心框内部绘图和边线命中通过");
+            window.marks.Add(box with { Points=[new Point(840,330),new Point(900,410)] });
+            window.marks.Add(box with { Points=[new Point(960,355),new Point(1020,435)] });
+            window.ArrangeMarks("顶对齐");
+            if(window.marks.Any(m=>Math.Abs(m.Points[0].Y-300)>0.01))throw new InvalidOperationException("顶对齐失败");
+            window.ArrangeMarks("水平等距");
+            if(Math.Abs(window.marks[1].Points[0].X-860)>0.1)throw new InvalidOperationException("水平等距失败");
+            window.marks.RemoveRange(1,2);
+            window.history.Clear();
+            log.AppendLine("标注顶对齐和不同宽度矩形水平等距通过");
             window.SelectTool(Tool.None);
             if (window.HitTest(new Point(760, 340)) != box)
                 throw new InvalidOperationException("标注命中测试失败，无法选中已有标注。");
@@ -1124,6 +1189,28 @@ internal sealed partial class CaptureWindow
                 var demoOrigins = new[] { "Walkway layout plan", "SECTION A–A", "比例 1:100" };
                 var demoTranslated = new[] { "走道布局图", "A–A 剖面", "比例 1:100" };
                 const string merged = "合并的译文需要分配到所有原文行，不能遗漏内容。";
+                var terms = new DesktopSettings { TargetLanguage = "中文", ChineseGlossary = "Dead load=恒载\nWind load=风载" };
+                TextBoxResult[][] loads = [[new("Dead load: FY=135KN",2,2,145,18)],[new("Wind load: FX=±20KN",2,28,150,18)]];
+                var cad = TranslateLayoutAsync(loads,"",terms).GetAwaiter().GetResult();
+                if (!cad.Item3.SequenceEqual(new[] { "恒载: FY=135KN", "风载: FX=±20KN" }))
+                    throw new InvalidOperationException("工程术语或参数保留失败");
+                log.AppendLine("工程翻译：独立行、术语、方向、± 和单位保留通过");
+                byte[] glyphs = new byte[80 * 40 * 4];
+                for (int y = 13; y < 27; y++)
+                    for (int x = 8; x < 70; x += 3) glyphs[(y*80+x)*4+1] = 255;
+                var inkBand = InkBand(glyphs,320,new Rect(0,0,80,40),Colors.Black);
+                if (inkBand.Height != 14 || inkBand.Center != 20)
+                    throw new InvalidOperationException("网页翻译字高测量失败");
+                log.AppendLine("网页覆盖翻译：40 像素高的框中定位 14 像素文字通过");
+                TextBoxResult[][] cellsForPreview = [
+                    [new("Belt width", 2, 2, 72, 15)], [new("800", 90, 2, 35, 15)],
+                    [new("Power", 2, 24, 70, 15)], [new("45", 90, 24, 35, 15)] ];
+                var tablePreview = PanelsCard(window.frame.Image,cellsForPreview,["Belt width","800","Power","45"],
+                    ["带宽","800","功率","45"],"表格");
+                if (!tablePreview.Status.Text.Contains("2 行"))
+                    throw new InvalidOperationException("表格对照没有按行合并");
+                tablePreview.Window.Close();
+                log.AppendLine("表格对照：两行四个独立单元格按行组合通过");
                 var reflow = AlignLines(merged, demoRows);
                 if (string.Concat(reflow) != merged || reflow.Any(string.IsNullOrEmpty))
                     throw new InvalidOperationException("合并译文未正确分行。");
@@ -1147,6 +1234,7 @@ internal sealed partial class CaptureWindow
                 var (ocrCard, ocrEditor) = OcrCard("文字识别", window.frame.Image, demoRows,
                     string.Join(Environment.NewLine, demoOrigins), "文本|*.txt", "识别结果.txt",
                     "3 行 · 32 字 · 412 ms · 本地 PaddleOCR");
+                AddRefresh(ocrCard,window.frame.Image,"文字识别","文本|*.txt","识别结果.txt",ocrEditor);
                 ocrEditor.Select(0, 2);
                 if (OcrTranslationInput(ocrEditor) != ocrEditor.Text[..2])
                     throw new InvalidOperationException("OCR 翻译选区错误");
@@ -1157,6 +1245,7 @@ internal sealed partial class CaptureWindow
                 RenderCard(ocrCard, Path.ChangeExtension(report, ".card.ocr.png"));
                 var panels = PanelsCard(window.frame.Image, demoRows, demoOrigins, demoTranslated,
                     "3 行 · 612 ms · 本地 PaddleOCR + 自定义接口");
+                AddRefresh(panels,window.frame.Image,"图片翻译","","");
                 if (ocrCard.Window.Topmost || panels.Window.Topmost)
                     throw new InvalidOperationException("识别结果或图片翻译窗口不应置顶");
                 log.AppendLine("文字识别、图片翻译及多窗口翻译均未置顶");
@@ -2081,6 +2170,29 @@ public partial class App
 
 internal partial class Dashboard
 {
+    internal FrameworkElement SettingsRootForTest(string id) => SettingsElement<FrameworkElement>("Page" + id);
+
+    internal void VerifyOptionFilter()
+    {
+        var box=SettingsElement<TextBox>("SettingsFind");
+        box.Text="术语";
+        if(SettingsElement<RadioButton>("NavPreferences").Visibility!=Visibility.Visible || NavRegular.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("设置搜索匹配错误");
+        box.Clear();
+    }
+    internal void VerifyMemoryCleanup()
+    {
+        RememberText("verify-memory", 1, DateTime.UtcNow, "sample");
+        var button = SettingsElement<Button>("MemoryClearButton");
+        for (int i = 0; i < 2; i++)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (libraryText.Count != 0 || cachedCharacters != 0 || recentSearches.Count != 0 ||
+                TranslationWindow.MemoCount != 0 || (i == 1 && !SettingsElement<TextBlock>("MemoryNotice").Text.Contains("暂无")))
+                throw new InvalidOperationException("缓存清理失败");
+        }
+    }
+
     internal void VerifySearchCache(StringBuilder log)
     {
         var stamp = DateTime.UtcNow;

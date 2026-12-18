@@ -252,7 +252,7 @@ internal static class RemoteServices
         TranslateBackend.OpenAI => ChatAsync(settings, settings.ChatModel,
             new object[]
             {
-                new { role = "system", content = TranslatePrompt(settings) },
+                new { role = "system", content = TranslatePrompt(settings) + Term(settings,text,true) },
                 new { role = "user", content = text }
             }, "翻译接口", "文本模型", progress),
         TranslateBackend.DeepL => DeepLAsync(settings, text),
@@ -320,6 +320,7 @@ internal static class RemoteServices
         Lazy<Task<string>>? sharedFallback = null, DesktopSettings? defaults = null, Action<string>? progress = null)
     {
         cancellation.ThrowIfCancellationRequested();
+        if (Term(settings,text) is { } term) return term;
         try { return await TranslateOnce(settings, text, cancellation, progress).ConfigureAwait(false); }
         catch (Exception primary) when (!cancellation.IsCancellationRequested && !string.IsNullOrEmpty(settings.FallbackService))
         {
@@ -459,6 +460,21 @@ internal static class RemoteServices
         bitmap.Render(visual);
         bitmap.Freeze();
         return bitmap;
+    }
+
+    internal static string? Term(DesktopSettings settings, string text, bool prompt = false)
+    {
+        if (settings.TargetLanguage != "中文" || string.IsNullOrWhiteSpace(settings.ChineseGlossary)) return null;
+        var hits = new List<string>();
+        foreach (var row in settings.ChineseGlossary.Split('\n',StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = row.Split('=',2,StringSplitOptions.TrimEntries);
+            if (p.Length != 2 || p[0].Length == 0 || p[1].Length == 0) continue;
+            if (!prompt && text.Trim().Equals(p[0],StringComparison.OrdinalIgnoreCase)) return p[1];
+            if (prompt && text.Contains(p[0],StringComparison.OrdinalIgnoreCase)) hits.Add(row);
+            if (hits.Count == 24) break;
+        }
+        return hits.Count == 0 ? null : "\n以下是术语对应表，仅用于翻译：\n" + string.Join("\n", hits);
     }
 
     internal static string TranslatePrompt(DesktopSettings settings)

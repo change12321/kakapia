@@ -114,9 +114,11 @@ internal sealed partial class CaptureWindow
                     }
                     dc.DrawDrawing(idleHint);
                 }
+                owner.DrawAssists(dc);
                 return;
             }
             owner.DrawImageAndMarks(dc, export: false);
+            owner.DrawAssists(dc);
             var blue = SelectionPen.Brush;
             dc.DrawRoundedRectangle(null, SelectionPen, owner.selection, owner.rounding, owner.rounding);
             bool small = owner.selection.Width < 120 || owner.selection.Height < 80;

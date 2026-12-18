@@ -34,7 +34,7 @@ internal partial class Dashboard
     {
         using var file = File.OpenRead(path);
         if (!Convert.ToHexString(SHA256.HashData(file)).Equals(hash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("文件与 GitHub 发布记录不符。");
+            throw new InvalidDataException("升级包 SHA-256 不匹配。");
         file.Position = 0;
         using var archive = new ZipArchive(file, ZipArchiveMode.Read);
         string name = $"kakapia-{version}-win-x64";
@@ -62,6 +62,16 @@ internal partial class Dashboard
         finally { Directory.Delete(staging, true); }
     }
 
+    internal static string OfflineHash(string manifest, string name)
+    {
+        if (new FileInfo(manifest).Length > 65536) throw new InvalidDataException("校验文件过大。");
+        var rows = File.ReadLines(manifest).Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Where(parts => parts.Length == 2 && parts[1] == name).Take(2).ToArray();
+        if (rows.Length != 1 || rows[0][0].Length != 64 || !rows[0][0].All(Uri.IsHexDigit))
+            throw new InvalidDataException("校验文件缺少唯一匹配的完整包记录。");
+        return rows[0][0];
+    }
+
     private async void ImportUpgrade(object sender, RoutedEventArgs e)
     {
         if (checking) return;
@@ -75,14 +85,22 @@ internal partial class Dashboard
                 throw new InvalidDataException("请选择版本号更高的完整便携包。");
             var parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))?.FullName
                 ?? throw new IOException("请将软件放入独立目录。");
-            MaintenanceStatus.Text = "正在核对 GitHub 版本与 SHA-256…";
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 2000000 };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("kakapia/1.0");
-            var json = await client.GetStringAsync("https://api.github.com/repos/change12321/kakapia/releases/tags/v" + version);
-            var hash = ReleaseHash("[" + json + "]", version);
             var path = picker.FileName;
+            var manifest = Path.Combine(Path.GetDirectoryName(path)!, $"kakapia-{version}-SHA256.txt");
+            string hash;
+            if (File.Exists(manifest))
+            {
+                hash = OfflineHash(manifest, picker.SafeFileName);
+                if (MessageBox.Show(this, $"离线校验只能检查完整性，不能验证来源。请确认 ZIP 和校验文件均来自官方发布页。继续解压 v{version}？", "离线导入", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            }
+            else
+            {
+                MaintenanceStatus.Text = "未找到本地校验文件，正在向 GitHub 核对…";
+                hash = ReleaseHash("[" + await ReleaseJson("/tags/v" + version) + "]", version);
+            }
+            MaintenanceStatus.Text = "正在校验并解压到独立目录…";
             await Task.Run(() => ImportPortable(path, version, hash, parent));
-            MaintenanceStatus.Text = $"新版已解压到 {Path.Combine(parent, Path.GetFileNameWithoutExtension(path))}。从托盘退出后运行新版，沿用本机配置。开机启动路径可在常规中修复。";
+            MaintenanceStatus.Text = updateInfo = $"新版已解压到 {Path.Combine(parent, Path.GetFileNameWithoutExtension(path))}。从托盘退出后运行新版，沿用本机配置。开机启动路径可在常规中修复。";
         }
         catch (Exception ex) { MaintenanceStatus.Text = "未升级：" + ex.Message; }
         finally { checking = false; }

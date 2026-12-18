@@ -7,6 +7,7 @@ namespace Kakapia;
 
 internal sealed partial class CaptureWindow
 {
+    private bool recordingLens;
     private bool showRecordingClicks;
     private bool showRecordingKeys;
 
@@ -22,11 +23,31 @@ internal sealed partial class CaptureWindow
         private string? keyLabel;
         private string? previousKey;
         private long keyTime;
-        private bool HasInputFeedback => clickTime != 0 || keyLabel != null;
+        private System.Drawing.Rectangle lensArea;
+        private System.Windows.Media.Imaging.BitmapSource? lensFrame;
+        private Rect lensRect;
+        private long lastLens;
+        private void UpdateLens(long now)
+        {
+            if(!capture.recordingLens || now-lastLens<66 || !surface.IsLoaded)return;
+            lastLens=now;
+            var p=System.Windows.Forms.Cursor.Position;
+            int size=Math.Min(96,Math.Min(lensArea.Width/4,lensArea.Height/3));
+            if(!lensArea.Contains(p)||size<20){lensFrame=null;return;}
+            var source=new System.Drawing.Rectangle(Math.Clamp(p.X-size/2,lensArea.Left,lensArea.Right-size),
+                Math.Clamp(p.Y-size/2,lensArea.Top,lensArea.Bottom-size),size,size);
+            int x=p.X<lensArea.Left+lensArea.Width/2?lensArea.Right-2*size-6:lensArea.Left+6;
+            var at=surface.PointFromScreen(new Point(x,lensArea.Top+6));
+            var edge=surface.PointFromScreen(new Point(x+2*size,lensArea.Top+6+2*size));
+            try{lensFrame=DesktopFrame.Read(source);lensRect=new Rect(at,edge);}
+            catch(Exception ex){capture.recordingLens=false;lensFrame=null;DiagnosticsLog.Record("lens",ex);}
+        }
+
+        private bool HasInputFeedback => lensFrame!=null || clickTime != 0 || keyLabel != null;
 
         private void StartInputFeedback()
         {
-            if (!capture.showRecordingClicks && !capture.showRecordingKeys) return;
+            if (!capture.recordingLens && !capture.showRecordingClicks && !capture.showRecordingKeys) return;
             inputFeedbackTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
                 Interval = TimeSpan.FromMilliseconds(30)
@@ -41,6 +62,7 @@ internal sealed partial class CaptureWindow
             if (paused)
             {
                 inputFeedbackTimer.Stop();
+                lensFrame=null;
                 clickTime = 0;
                 keyLabel = previousKey = null;
                 surface.InvalidateVisual();
@@ -54,6 +76,7 @@ internal sealed partial class CaptureWindow
         {
             bool redraw = HasInputFeedback;
             long now = Environment.TickCount64;
+            UpdateLens(now);
             if (capture.showRecordingClicks)
             {
                 bool pressed = Down(1) || Down(2) || Down(4);
@@ -120,6 +143,11 @@ internal sealed partial class CaptureWindow
 
         private void DrawInputFeedback(DrawingContext dc)
         {
+            if(lensFrame!=null)
+            {
+                dc.DrawImage(lensFrame,lensRect);
+                dc.DrawRectangle(null,new Pen(Brushes.DeepSkyBlue,2),lensRect);
+            }
             if (clickTime != 0)
             {
                 double progress = Math.Clamp((Environment.TickCount64 - clickTime) / 440d, 0, 1);

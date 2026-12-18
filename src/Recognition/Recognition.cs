@@ -25,7 +25,7 @@ internal sealed partial class CaptureWindow
     private bool recognizing;
     private System.Windows.Forms.Screen? recognitionDisplay;
 
-    private void ShowRecognitionCard(FloatCard card)
+    private static void ShowRecognitionCard(FloatCard card, System.Windows.Forms.Screen? recognitionDisplay, Point? anchor = null)
     {
         if (recognitionDisplay is { } display)
         {
@@ -34,6 +34,11 @@ internal sealed partial class CaptureWindow
             card.Root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var size = card.Root.DesiredSize;
             var bounds = App.TranslationBounds(area, scale, size.Width, size.Height, []);
+            if (anchor is Point p)
+            {
+                bounds.X = Math.Clamp((int)Math.Round(p.X),area.Left,area.Right-bounds.Width);
+                bounds.Y = Math.Clamp((int)Math.Round(p.Y),area.Top,area.Bottom-bounds.Height);
+            }
             if (size.Width * scale > area.Width || size.Height * scale > area.Height)
             {
                 card.Window.Content = null;
@@ -87,6 +92,13 @@ internal sealed partial class CaptureWindow
                 var code = await Task.Run(() => DecodeCode(image));
                 if (string.IsNullOrWhiteSpace(code))
                     throw new InvalidOperationException("这张图里没有扫到二维码或条形码。");
+                if (!IsLoaded) return;
+                if (TryOpenScan(code, ((App)Application.Current).Settings.AutoOpenQrLinks))
+                {
+                    Close();
+                    ResultWindows.ScheduleCleanup();
+                    return;
+                }
                 ShowText("二维码识别", image, [], code, "文本|*.txt", "二维码.txt",
                     $"{CodeKind(code)} · {watch.ElapsedMilliseconds} ms", link: code);
                 return;
@@ -94,33 +106,7 @@ internal sealed partial class CaptureWindow
 
             // 图片翻译要把译文贴回原位置，必须拿到每行坐标：
             // Paddle 与各家云 OCR 都带坐标，视觉模型只回文字，这种情况回退本地版面。
-            TextBoxResult[][] rows = [];
-            string recognized;
-            string engineName;
-            if (settings.Ocr == OcrBackend.Paddle || (imageTranslation && settings.Ocr == OcrBackend.Vision))
-            {
-                var blocks = await Task.Run(() => DetectText(image));
-                if (blocks.Length == 0)
-                    throw new InvalidOperationException("没有找到可识别的文字。");
-                rows = GroupLines(blocks);
-                recognized = JoinRows(rows);
-                engineName = "本地 PaddleOCR";
-            }
-            else
-            {
-                engineName = RemoteServices.OcrName(settings.Ocr);
-                var reading = await RemoteServices.OcrAsync(settings, image);
-                recognized = reading.Text;
-                rows = LineRows(reading.Lines);
-                if (imageTranslation && rows.Length == 0)
-                {
-                    var blocks = await Task.Run(() => DetectText(image));
-                    rows = GroupLines(blocks);
-                    recognized = JoinRows(rows);
-                    engineName += " · 坐标取本地版面";
-                }
-            }
-
+            var (rows, recognized, engineName) = await ReadImage(image, settings, imageTranslation);
             if (fullScreen && (!IsVisible || rows.Length == 0))
             {
                 if (IsVisible) throw new InvalidOperationException("没有识别到可定位的文字。");
@@ -136,23 +122,8 @@ internal sealed partial class CaptureWindow
                     var translationSettings = fullScreen ? TranslationChoices.ForSingleMode(settings, replace: false) : settings;
                     if (!fullScreen && (sourceSelection != selection || sourceFrame != frame || !IsLoaded)) return;
                     bool panels = !fullScreen && settings.Layout == TranslateLayout.Panels;
-                    var origins = rows.Select(row => string.Join(" ", row.Select(block => block.Value))).ToArray();
-                    if (rows.Length > 0)
-                    {
-                        (rows, origins) = Paragraphs(rows, origins);
-                        recognized = string.Join("\n\n", origins);
-                    }
-                    // Small selections: translate natural paragraphs separately so headings never spill into the body.
-                    string[] parts;
-                    if (origins.Length is > 1 and <= 4)
-                    {
-                        parts = await Task.WhenAll(origins.Select(text => RemoteServices.TranslateSelectedAsync(translationSettings, text)));
-                    }
-                    else
-                    {
-                        string result = await RemoteServices.TranslateSelectedAsync(translationSettings, recognized);
-                        parts = result.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                    }
+                    var (placed, origins, parts) = await TranslateLayoutAsync(rows, recognized, translationSettings);
+                    rows = placed;
                     string translatedText = string.Join("\n", parts);
                     if (fullScreen ? !IsVisible : sourceSelection != selection || sourceFrame != frame || !IsLoaded) return;
                     string translator = RemoteServices.TranslatorName(translationSettings.Translator);
@@ -169,7 +140,12 @@ internal sealed partial class CaptureWindow
                         ShowPanels(image, rows, origins, parts, note);
                     }
                     else
-                        ApplyTranslatedOverlay(ComposeTranslation(image, rows, parts.Length == rows.Length ? parts : AlignLines(translatedText, rows)), note);
+                    {
+                        var values=parts.Length==rows.Length?parts:AlignLines(translatedText,rows);
+                        var rendered=ComposeTranslation(image,rows,values);
+                        editable=(image,rows,origins,values);
+                        ApplyTranslatedOverlay(rendered,note);
+                    }
                     break;
                 case "表格识别":
                 {
@@ -210,6 +186,94 @@ internal sealed partial class CaptureWindow
         }
     }
 
+    private static async Task<(TextBoxResult[][], string, string)> ReadImage(BitmapSource image, DesktopSettings settings, bool imageTranslation)
+    {
+        var read = await ReadPrimary(image, settings, imageTranslation);
+        if (string.IsNullOrWhiteSpace(read.Item2)) throw new InvalidOperationException("没有识别到文字");
+        return read;
+    }
+
+    private static async Task<(TextBoxResult[][], string, string)> ReadPrimary(BitmapSource image, DesktopSettings settings, bool imageTranslation)
+    {
+        TextBoxResult[][] rows = [];
+        string recognized;
+        string engineName;
+        if (settings.Ocr == OcrBackend.Paddle || (imageTranslation && settings.Ocr == OcrBackend.Vision))
+        {
+            var blocks = await Task.Run(() => DetectText(image));
+            if (blocks.Length == 0)
+                throw new InvalidOperationException("没有找到可识别的文字。");
+            rows = GroupLines(blocks);
+            recognized = JoinRows(rows);
+            engineName = "本地 PaddleOCR";
+        }
+        else
+        {
+            engineName = RemoteServices.OcrName(settings.Ocr);
+            var reading = await RemoteServices.OcrAsync(settings, image);
+            recognized = reading.Text;
+            rows = LineRows(reading.Lines);
+            if (imageTranslation && rows.Length == 0)
+            {
+                var blocks = await Task.Run(() => DetectText(image));
+                rows = GroupLines(blocks);
+                recognized = JoinRows(rows);
+                engineName += " · 坐标取本地版面";
+            }
+        }
+
+        return (rows, recognized, engineName);
+    }
+
+    private static async Task<(TextBoxResult[][], string[], string[])> TranslateLayoutAsync(
+        TextBoxResult[][] rows, string source, DesktopSettings settings)
+    {
+        if (rows.Length == 0) return (rows, [source], [await RemoteServices.TranslateSelectedAsync(settings, source)]);
+        rows = GroupLines(rows.SelectMany(r => r).ToArray());
+        // Tables repeat column starts. A web page can have just one row of independent buttons.
+        bool columns = rows.Count(r => r.Length >= 2) >= 2;
+        bool controls = rows.Any(r => r.Zip(r.Skip(1)).Any(t => t.Second.X-t.First.X-t.First.Width>Math.Max(10,t.First.Height*.65)));
+        if (columns || controls) rows = rows.SelectMany(r => r.Select(cell => new[] { cell })).ToArray();
+        var origins = rows.Select(r => string.Join(" ", r.Select(c => c.Value))).ToArray();
+        bool list = origins.Count(s => Regex.IsMatch(s, @"[:：=±]|\d\s*(?:kN|mm|MPa)\b", RegexOptions.IgnoreCase)) >= 2;
+        bool chat = origins.Any(s=>s.StartsWith('@') || Regex.IsMatch(s,@"^\d{1,2}:\d\d\b"));
+        bool engineering = origins.Any(s=>Regex.IsMatch(s,@"(?i)\b(?:F[XYZ]|M[XYZ])\s*=|[±Φφ]|\d\s*(?:KN|MPa)\b"));
+        if (!columns && !controls && !list && !engineering)
+        {
+            if (chat || origins.Any(s=>s.Length>28)) (rows, origins) = Paragraphs(rows, origins);
+        }
+
+        // Keep the original engineering assignment, including OCR punctuation and unit case.
+        var keys = origins.Select(s => Regex.Replace(s, @"(?i)\s*[:：]?\s*\b(?:F[XYZ]|M[XYZ]|[HBLQPNV])\s*=\s*[±+\-]?\s*\d[\d.,]*\s*[a-z°%/³²]*\s*$",""))
+            .Select((s,i) => string.IsNullOrWhiteSpace(s) ? origins[i] : s).ToArray();
+        var unique = keys.Distinct().ToArray();
+        var mapped = new Dictionary<string,string>();
+        foreach (var s in unique)
+            if (RemoteServices.Term(settings,s) is { } term) mapped[s] = term;
+            else if (!s.Any(char.IsLetter) ||
+                (settings.TargetLanguage == "中文" && s.All(c => !char.IsLetter(c) || (c >= '一' && c <= '鿿'))) ||
+                Regex.IsMatch(s, @"^(?:[A-Z]{1,5}\s*=\s*)?[±+\-]?\d[\d.,]*(?:\s*(?:[a-zA-Z°%/³²]+))?$|^[A-Z]{1,6}\d[\w./-]*$"))
+                mapped[s] = s;
+        foreach (var batch in unique.Where(s => !mapped.ContainsKey(s)).ToArray().Chunk(10))
+        {
+            string[] values = [];
+            if (batch.Length > 3)
+            {
+                var output = await RemoteServices.TranslateSelectedAsync(settings, string.Join("\n", batch));
+                values = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            }
+            if (values.Length == batch.Length)
+                for (int i = 0; i < batch.Length; i++) mapped[batch[i]] = values[i];
+            else
+                foreach (var group in batch.Chunk(3))
+                {
+                    var results = await Task.WhenAll(group.Select(s => RemoteServices.TranslateSelectedAsync(settings,s)));
+                    for (int i = 0; i < group.Length; i++) mapped[group[i]] = results[i].Trim();
+                }
+        }
+        return (rows, origins, keys.Select((s,i) => mapped[s] + origins[i][s.Length..]).ToArray());
+    }
+
     private static Uri? WebAddress(string value)
     {
         string text = value.Trim();
@@ -218,6 +282,22 @@ internal sealed partial class CaptureWindow
         return Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
             && uri.Host.Length > 0 && uri.UserInfo.Length == 0 ? uri : null;
     }
+
+    private static bool TryOpenScan(string value, bool enabled, Action<Uri>? launch = null)
+    {
+        if (!enabled || WebAddress(value) is not { } address) return false;
+        try
+        {
+            if (launch != null) launch(address);
+            else OpenWebLink(address);
+            return true;
+        }
+        catch (Exception) { return false; } // Keep the result available for manual opening.
+    }
+
+    private static void OpenWebLink(Uri address) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address.AbsoluteUri)
+            { UseShellExecute = true });
 
     private static string CodeKind(string value)
     {
@@ -353,9 +433,44 @@ internal sealed partial class CaptureWindow
         return result;
     }
 
-    private static TextBoxResult[] DetectText(BitmapSource image) => PaddleEngine.Read(image)
-        .Select(line => new TextBoxResult(line.Text, line.X, line.Y, line.Width, line.Height))
-        .ToArray();
+    private static TextBoxResult[] DetectText(BitmapSource image)
+    {
+        int w = image.PixelWidth, h = image.PixelHeight;
+        OcrLine[] lines;
+        double scale = 1;
+        if ((long)w*h <= 2500000)
+        {
+            var gray = new FormatConvertedBitmap(image,PixelFormats.Gray8,null,0);
+            var data = new byte[w*h];
+            gray.CopyPixels(data,w,0);
+            int[] histogram = new int[256];
+            foreach (byte value in data) histogram[value]++;
+            int low = 0, high = 255, limit = data.Length / 500;
+            for (int n = 0; low < 255 && (n += histogram[low]) <= limit; low++) {}
+            for (int n = 0; high > 0 && (n += histogram[high]) <= limit; high--) {}
+            bool dark = histogram.Take(75).Sum() > data.Length * .65;
+            bool tiny = Math.Max(w,h) <= 640 || (h < 100 && w < 1200);
+            if (high > low + 12 && (dark || tiny || high-low < 115))
+            {
+                for (int i = 0; i < data.Length; i++)
+                {
+                    int v = Math.Clamp((data[i]-low)*255/(high-low),0,255);
+                    data[i] = (byte)(dark ? 255-v : v);
+                }
+                BitmapSource prepared = BitmapSource.Create(w,h,96,96,PixelFormats.Gray8,null,data,w);
+                if (tiny)
+                {
+                    scale = 2;
+                    prepared = new TransformedBitmap(prepared,new ScaleTransform(scale,scale));
+                }
+                lines = PaddleEngine.Read(prepared);
+                if (lines.Length == 0) { scale = 1; lines = PaddleEngine.Read(image); }
+            }
+            else lines = PaddleEngine.Read(image);
+        }
+        else lines = PaddleEngine.Read(image);
+        return lines.Select(line => new TextBoxResult(line.Text,line.X/scale,line.Y/scale,line.Width/scale,line.Height/scale)).ToArray();
+    }
 
     /// <summary>云 OCR 给的就是行级结果，直接一行一个框，不再二次聚类。</summary>
     private static TextBoxResult[][] LineRows(IReadOnlyList<OcrLine> lines) => lines
@@ -388,9 +503,31 @@ internal sealed partial class CaptureWindow
         var reader = new BarcodeReaderGeneric { AutoRotate = true };
         reader.Options.TryHarder = true;
         reader.Options.TryInverted = true;
-        return reader.Decode(new RGBLuminanceSource(pixels, gray.PixelWidth, gray.PixelHeight,
-            RGBLuminanceSource.BitmapFormat.Gray8))?.Text
-            ?? throw new InvalidOperationException("未找到可读的二维码或条形码。");
+        string? Scan(byte[] data, int w, int h) => reader.Decode(new RGBLuminanceSource(data, w, h,
+            RGBLuminanceSource.BitmapFormat.Gray8))?.Text;
+        int width = gray.PixelWidth, height = gray.PixelHeight;
+        var result = Scan(pixels, width, height);
+        if (!string.IsNullOrWhiteSpace(result)) return result;
+        // Restore a missing quiet zone and enlarge tiny modules without interpolation.
+        if (pixels.Length <= 12000000)
+        {
+            int factor = Math.Max(width,height) < 480 ? 3 : 1;
+            int w = width * factor + 64, h = height * factor + 64;
+            var padded = new byte[checked(w*h)];
+            foreach (bool inverted in new[] { false, true })
+            {
+                Array.Fill(padded, (byte)255);
+                for (int y = 0; y < height * factor; y++)
+                    for (int x = 0; x < width * factor; x++)
+                    {
+                        byte b = pixels[y/factor*width + x/factor];
+                        padded[(y+32)*w+x+32] = inverted ? (byte)(255-b) : b;
+                    }
+                result = Scan(padded,w,h);
+                if (!string.IsNullOrWhiteSpace(result)) return result;
+            }
+        }
+        throw new InvalidOperationException("未识别到码，请框住完整图案并在四周留白。");
     }
 
     // ---------- 图片翻译：把译文贴回原位置 ----------
@@ -441,12 +578,42 @@ internal sealed partial class CaptureWindow
 
     private static double Luminance(Color color) => .299 * color.R + .587 * color.G + .114 * color.B;
 
+    // OCR boxes often include padding, badges or the line above. Measure the ink band
+    // nearest the row centre, excluding long horizontal rules.
+    private static (double Height, double Center) InkBand(byte[] pixels, int stride, Rect box, Color bg)
+    {
+        int start = -1, best = 0;
+        double center = box.Top + box.Height / 2, chosen = center;
+        double score = 0;
+        int end = (int)box.Bottom;
+        for (int y = (int)box.Top; y <= end; y++)
+        {
+            int count = 0;
+            if (y < end)
+                for (int x = (int)box.Left; x < (int)box.Right; x++)
+                {
+                    int p = y * stride + x * 4;
+                    if (Math.Abs(pixels[p]-bg.B) + Math.Abs(pixels[p+1]-bg.G) + Math.Abs(pixels[p+2]-bg.R) > 135) count++;
+                }
+            if (count >= Math.Max(1, box.Width * .012) && count < box.Width * .94)
+            {
+                if (start < 0) start = y;
+                continue;
+            }
+            if (start < 0) continue;
+            double mid = (start + y) / 2.0;
+            double weight = y - start - Math.Abs(mid - center) * .65;
+            if (weight > score) { best = y - start; chosen = mid; score = weight; }
+            start = -1;
+        }
+        return best >= Math.Max(5, box.Height * .28) ? (best, chosen) : (box.Height * .54, center);
+    }
+
     private static BitmapSource ComposeTranslation(BitmapSource image, TextBoxResult[][] rows, string[] translated)
     {
-        var bgra = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
-        int stride = bgra.PixelWidth * 4;
-        var pixels = new byte[checked(stride * bgra.PixelHeight)];
-        bgra.CopyPixels(pixels, stride, 0);
+        BitmapSource bgra = image.Format == PixelFormats.Bgra32 ? image : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        // Reuse a scratch buffer for just the sampled word, even on a 4K desktop.
+        byte[] pixels = [];
         var typeface = new Typeface("Microsoft YaHei");
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -461,18 +628,68 @@ internal sealed partial class CaptureWindow
                 if (line.IsEmpty || line.Width < 3 || line.Height < 3)
                     continue;
                 var blocks = rows[index];
+                if (text == string.Join(" ", blocks.Select(b => b.Value))) continue;
                 double median = blocks.Select(b => b.Height).Order().ElementAt(blocks.Length / 2);
                 var sample = LineRect([blocks.MaxBy(b => b.Width)!], bounds);
-                Color background = SampleBackground(pixels, stride, image.PixelWidth, image.PixelHeight, sample.IsEmpty ? line : sample);
-                var ink = Luminance(background) > 135
-                    ? Color.FromRgb(0x15, 0x17, 0x1b)
-                    : Color.FromRgb(0xf6, 0xf7, 0xfa);
+                if (sample.IsEmpty) sample = line;
+                int left = Math.Max(0,(int)sample.Left-5), top = Math.Max(0,(int)sample.Top-4);
+                int width = Math.Min(image.PixelWidth,(int)Math.Ceiling(sample.Right)+5)-left;
+                int heightPx = Math.Min(image.PixelHeight,(int)Math.Ceiling(sample.Bottom)+4)-top;
+                int stride = checked(width*4);
+                int required = checked(stride*heightPx);
+                if (pixels.Length < required) pixels = new byte[required];
+                bgra.CopyPixels(new Int32Rect(left,top,width,heightPx),pixels,stride,0);
+                sample.Offset(-left,-top);
+                Color background = SampleBackground(pixels, stride, width, heightPx, sample);
+                var band = InkBand(pixels, stride, sample, background);
+                band.Center += top;
+                double font = Math.Min(median * .68, band.Height * 1.06);
                 var fill = line;
-                fill.Inflate(1.5, 2.5);
+                if (blocks.Length == 1)
+                {
+                    // Centre a label on the original glyphs without painting across adjacent controls.
+                    fill.Inflate(-1,-.5);
+                    double height = Math.Min(line.Height, Math.Max(band.Height + 4, font * 1.42));
+                    line = new Rect(line.Left + 1, Math.Clamp(band.Center - height / 2, line.Top, Math.Max(line.Top, line.Bottom - height)),
+                        line.Width - 2, height);
+                }
+                var ink = Luminance(background) > 135 ? Color.FromRgb(0x15,0x17,0x1b) : Color.FromRgb(0xf6,0xf7,0xfa);
+                // Keep coloured CAD lettering and links when the source has sufficient contrast.
+                double strongest = 84;
+                for (int y = (int)sample.Top; y < sample.Bottom; y++)
+                    for (int x = (int)sample.Left; x < sample.Right; x++)
+                    {
+                        int p = y * stride + x * 4;
+                        var c = Color.FromRgb(pixels[p+2],pixels[p+1],pixels[p]);
+                        double contrast = Math.Abs(Luminance(c)-Luminance(background));
+                        if (contrast > strongest) { strongest = contrast; ink = c; }
+                    }
+                // Use the original box for erasure, independently of the fitted text size.
                 fill.Intersect(bounds);
-                dc.DrawRectangle(new SolidColorBrush(background), null, fill);
+                if (blocks.Length==1 && required<=4_000_000)
+                {
+                    // Mask foreground glyphs, leaving low-contrast texture and continuous ruling intact.
+                    int x0=Math.Max(0,(int)fill.Left-left), x1=Math.Min(width,(int)Math.Ceiling(fill.Right)-left);
+                    int y0=Math.Max(0,(int)fill.Top-top), y1=Math.Min(heightPx,(int)Math.Ceiling(fill.Bottom)-top);
+                    var hits=new int[width];
+                    var bands=new int[heightPx];
+                    bool ForegroundPixel(int offset)=> Math.Abs(pixels[offset]-background.B)+Math.Abs(pixels[offset+1]-background.G)+Math.Abs(pixels[offset+2]-background.R)>62;
+                    for (int y=0;y<heightPx;y++)
+                        for (int x=0;x<width;x++)
+                            if(ForegroundPixel(y*stride+x*4)){hits[x]++;bands[y]++;}
+                    var patch=new byte[required];
+                    for(int y=y0;y<y1;y++)
+                        for(int x=x0;x<x1;x++)
+                        {
+                            int p=y*stride+x*4;
+                            if(!ForegroundPixel(p)||hits[x]>=heightPx-1||bands[y]>=width-1)continue;
+                            patch[p]=background.B;patch[p+1]=background.G;patch[p+2]=background.R;patch[p+3]=255;
+                        }
+                    dc.DrawImage(BitmapSource.Create(width,heightPx,96,96,PixelFormats.Bgra32,null,patch,stride),new Rect(left,top,width,heightPx));
+                }
+                else dc.DrawRectangle(new SolidColorBrush(background), null, fill);
 
-                if (text.Length > 0) labels.Add((line, text, ink, Math.Max(6, median * .79)));
+                if (text.Length > 0) labels.Add((line, text, ink, Math.Max(6, font)));
             }
             foreach (var (line, text, ink, size) in labels)
             {
@@ -498,7 +715,7 @@ internal sealed partial class CaptureWindow
                     label = Layout(low);
                 }
                 dc.PushClip(new RectangleGeometry(line));
-                dc.DrawText(label, new Point(line.X + 1, line.Y + Math.Clamp((line.Height - label.Height) / 2, 0, 3)));
+                dc.DrawText(label, new Point(line.X + 1, line.Y + Math.Max(0, (line.Height - label.Height) / 2)));
                 dc.Pop();
             }
         }
@@ -530,7 +747,8 @@ internal sealed partial class CaptureWindow
         if (!IsLoaded)
             return;
         var card = PanelsCard(image, rows, origins, translated, status);
-        ShowRecognitionCard(card);
+        AddRefresh(card, image, "图片翻译", "", "");
+        ShowRecognitionCard(card, recognitionDisplay);
         Close();
         ResultWindows.ScheduleCleanup();
     }
@@ -564,6 +782,22 @@ internal sealed partial class CaptureWindow
 
     private static FloatCard PanelsCard(BitmapSource image, TextBoxResult[][] rows, string[] origins, string[] translated, string status)
     {
+        // Reassemble OCR cells into visual rows for the comparison pane and TSV clipboard.
+        bool tabular = false;
+        if (rows.Length > 1 && rows.All(r => r.Length == 1) && rows.Length == translated.Length)
+        {
+            var grouped = GroupLines(rows.Select(r => r[0]).ToArray());
+            if (grouped.Length < rows.Length)
+            {
+                var indices = new Dictionary<TextBoxResult,int>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+                for (int i = 0; i < rows.Length; i++) indices[rows[i][0]] = i;
+                origins = grouped.Select(r => string.Join("\t",r.Select(c => c.Value))).ToArray();
+                translated = grouped.Select(r => string.Join("\t",r.Select(c => translated[indices[c]]))).ToArray();
+                rows = grouped;
+                tabular = true;
+                status = $"{rows.Length} 行 · 表格对照";
+            }
+        }
         var card = CreateCard("图片翻译", status + " · 左右对照", result: true);
         var pane = BuildImagePane(image, rows, 400, 360, null, .0);
         var stack = new StackPanel();
@@ -597,9 +831,9 @@ internal sealed partial class CaptureWindow
                 ((StackPanel)item.Child).Children[1].Visibility = showOriginal.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         };
         card.Actions.Children.Add(showOriginal);
-        card.Actions.Children.Add(ResultAction("复制译文", () =>
+        card.Actions.Children.Add(ResultAction(tabular ? "复制表格" : "复制译文", () =>
         {
-            Clipboard.SetText(string.Join("\r\n\r\n", texts));
+            Clipboard.SetText(string.Join(tabular ? "\r\n" : "\r\n\r\n", texts));
             card.Status.Text = $"已复制 {texts.Count} 段译文";
             card.Status.Visibility = Visibility.Visible;
         }));
@@ -837,11 +1071,87 @@ internal sealed partial class CaptureWindow
 
     // ---------- 识别结果：左图右文 ----------
 
+    private static void AddRefresh(FloatCard card, BitmapSource image, string title, string filter, string fileName, TextBox? editor = null)
+    {
+        bool working = false;
+        string? initial = editor?.Text;
+        OcrBackend? overrideOcr=null;
+        Button button = null!;
+        button = ResultAction(title == "图片翻译" ? "重新翻译" : title == "二维码识别" ? "重新扫码" : "重新识别", Run);
+        button.ToolTip = "F5 · 使用当前设置重新处理原图";
+        if(title!="二维码识别")
+        {
+            var engines=new ContextMenu {Style=Theme("CaptureMenu")};
+            engines.Items.Add(Item("当前设置",()=>{overrideOcr=null;Run();}));
+            engines.Items.Add(Item("本地 PaddleOCR",()=>{overrideOcr=OcrBackend.Paddle;Run();}));
+            engines.Items.Add(Item("微信 OCR",()=>{overrideOcr=OcrBackend.WeChat;Run();}));
+            button.ContextMenu=engines;
+            button.ToolTip="F5 重新处理 · 右键切换识别引擎";
+        }
+        card.Actions.Children.Insert(0, button);
+        card.Window.PreviewKeyDown += (_, e) => { if (e.Key == Key.F5) { e.Handled = true; Run(); } };
+        async void Run()
+        {
+            if (working) return;
+            if (editor != null && editor.Text != initial && MessageBox.Show(card.Window,
+                "重新识别会覆盖已编辑的文字，继续吗？",title,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            working = true;
+            button.IsEnabled = false;
+            if (editor != null) editor.IsReadOnly = true;
+            card.Status.Visibility = Visibility.Visible;
+            card.Status.Text = "正在重新处理原图…";
+            try
+            {
+                var settings = ((App)Application.Current).Settings;
+                if(overrideOcr is {} backend)settings=settings with{Ocr=backend};
+                bool qr = title == "二维码识别", translate = title == "图片翻译";
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var (rows,text,engine) = qr ? (Array.Empty<TextBoxResult[]>(),await Task.Run(() => DecodeCode(image)),"扫码")
+                    : await ReadImage(image,settings,translate);
+                if (!card.Window.IsVisible) return;
+                if (string.IsNullOrWhiteSpace(text)) throw new InvalidOperationException("没有识别到文字，已保留上次结果。");
+                if (qr && TryOpenScan(text, ((App)Application.Current).Settings.AutoOpenQrLinks))
+                {
+                    card.Window.Close();
+                    return;
+                }
+                FloatCard next;
+                TextBox? nextEditor = null;
+                if (translate)
+                {
+                    var (placed,original,parts) = await TranslateLayoutAsync(rows,text,settings);
+                    if (!card.Window.IsVisible) return;
+                    next = PanelsCard(image,placed,original,parts,$"{engine} · {watch.ElapsedMilliseconds} ms");
+                }
+                else
+                {
+                    bool table = title == "表格识别";
+                    string value = table ? TableText(rows,text) : title == "公式识别" ? RecognizeFormula(image,rows,text) : text;
+                    (next,nextEditor) = OcrCard(title,image,rows,value,filter,fileName,
+                        $"{(qr ? CodeKind(text) : engine)} · {value.Length} 字 · {watch.ElapsedMilliseconds} ms",
+                        qr ? text : null,table ? TableMarkdown(rows,text) : null);
+                }
+                AddRefresh(next,image,title,filter,fileName,nextEditor);
+                ShowRecognitionCard(next,System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(card.Window).Handle),
+                    card.Window.PointToScreen(new Point()));
+                card.Window.Close();
+            }
+            catch (Exception ex) { card.Status.Text = ex.Message; }
+            finally
+            {
+                working = false;
+                button.IsEnabled = true;
+                if (editor != null) editor.IsReadOnly = false;
+            }
+        }
+    }
+
     private void ShowText(string title, BitmapSource image, TextBoxResult[][] rows, string value,
         string filter, string fileName, string status, string? link = null, string? markdown = null)
     {
         var (card, editor) = OcrCard(title, image, rows, value, filter, fileName, status, link, markdown);
-        ShowRecognitionCard(card);
+        AddRefresh(card, image, title, filter, fileName, editor);
+        ShowRecognitionCard(card, recognitionDisplay);
         editor.Focus();
         editor.SelectAll();
         if (IsLoaded) Close();
@@ -914,10 +1224,7 @@ internal sealed partial class CaptureWindow
             {
                 try
                 {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address.AbsoluteUri)
-                    {
-                        UseShellExecute = true
-                    });
+                    OpenWebLink(address);
                 }
                 catch (Exception ex)
                 {
@@ -932,9 +1239,23 @@ internal sealed partial class CaptureWindow
             anchor.Click += (_, _) => OpenAddress();
             var line = new TextBlock { Width = 852, Margin = new Thickness(0, 10, 0, 0),
                 TextTrimming = TextTrimming.CharacterEllipsis, Foreground = FloatMuted };
-            line.Inlines.Add("打开原链接  ↗  ");
+            line.Inlines.Add($"访问 {address.IdnHost}   ↗   ");
             line.Inlines.Add(anchor);
-            card.Body.Children.Add(line);
+            var app = (App)Application.Current;
+            var auto = new CheckBox { Content = "下次直接打开网页", IsChecked = app.Settings.AutoOpenQrLinks,
+                Foreground = editor.Foreground, Margin = new Thickness(14,10,0,0),
+                ToolTip = "开启后请仅扫描可信来源的二维码。可在设置 → 二维码关闭。" };
+            auto.Click += (_, _) =>
+            {
+                try { app.UpdateSettings(app.Settings with { AutoOpenQrLinks = auto.IsChecked == true }); }
+                catch (Exception ex) { auto.IsChecked = app.Settings.AutoOpenQrLinks; card.Status.Text = ex.Message; }
+            };
+            var linkRow = new DockPanel { Width = 852 };
+            DockPanel.SetDock(auto, Dock.Right);
+            linkRow.Children.Add(auto);
+            line.Width = double.NaN;
+            linkRow.Children.Add(line);
+            card.Body.Children.Add(linkRow);
             card.Actions.Children.Add(ResultAction("打开链接", OpenAddress));
         }
         card.Actions.Children.Add(ResultAction("保存", () =>

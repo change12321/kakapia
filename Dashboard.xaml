@@ -673,7 +673,7 @@
 
                         <!-- 主视觉 -->
                         <Border Grid.Row="1" CornerRadius="16" Background="{DynamicResource HeroWash}" BorderBrush="{DynamicResource AccentLine}"
-                                BorderThickness="1" Height="176" Margin="0,14,0,14">
+                                BorderThickness="1" Height="154" Margin="0,12,0,12">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -685,7 +685,7 @@
                                             <TextBlock Text="主要功能" FontSize="10" Foreground="{DynamicResource AccentText}"/>
                                         </Border>
                                         <Border Background="{DynamicResource BlueTint}" CornerRadius="6" Padding="7,2.5">
-                                            <TextBlock Text="全局可用" FontSize="10" Foreground="{DynamicResource Blue}"/>
+                                            <TextBlock x:Name="CaptureReady" Text="全局可用" FontSize="10" Foreground="{DynamicResource Blue}"/>
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Text="区域截图" FontSize="24" FontWeight="SemiBold" Margin="0,11,0,0"/>
@@ -697,11 +697,7 @@
                                                 <TextBlock Text="开始截图" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-                                            <Border Style="{StaticResource Cap}"><TextBlock Style="{StaticResource CapText}" Text="Ctrl"/></Border>
-                                            <Border Style="{StaticResource Cap}"><TextBlock Style="{StaticResource CapText}" Text="Alt"/></Border>
-                                            <Border Style="{StaticResource Cap}" Margin="0"><TextBlock Style="{StaticResource CapText}" Text="A"/></Border>
-                                        </StackPanel>
+                                        <TextBlock x:Name="CurrentShortcut" VerticalAlignment="Center" Margin="14,0,0,0" FontFamily="Consolas" Foreground="{DynamicResource Ink2}"/>
                                     </StackPanel>
                                 </StackPanel>
 
@@ -726,15 +722,8 @@
                         </Border>
 
                         <!-- 功能方块 -->
-                        <Grid Grid.Row="2" Margin="0,0,0,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition/>
-                            </Grid.ColumnDefinitions>
-                            <Button x:Name="TileScroll" Grid.Column="0" Style="{StaticResource Tile}" Height="112" Click="StartScroll">
+                        <UniformGrid Grid.Row="2" x:Name="TranslationActionHost" Columns="3" Margin="0,0,-12,0">
+                            <Button x:Name="TileScroll" Grid.Column="0" Style="{StaticResource Tile}" Height="104" Margin="0,0,12,10" Click="StartScroll">
                                 <Grid>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                     <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource AccentTint}" HorizontalAlignment="Left">
@@ -747,7 +736,7 @@
                                     </StackPanel>
                                 </Grid>
                             </Button>
-                            <Button x:Name="TileRecord" Grid.Column="2" Style="{StaticResource Tile}" Height="112" Click="StartVideo">
+                            <Button x:Name="TileRecord" Grid.Column="2" Style="{StaticResource Tile}" Height="104" Margin="0,0,12,10" Click="StartVideo">
                                 <Grid>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                     <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource PinkTint}" HorizontalAlignment="Left">
@@ -760,7 +749,7 @@
                                     </StackPanel>
                                 </Grid>
                             </Button>
-                            <Button x:Name="TileOcr" Grid.Column="4" Style="{StaticResource Tile}" Height="112" Click="StartTextRecognition">
+                            <Button x:Name="TileOcr" Grid.Column="4" Style="{StaticResource Tile}" Height="104" Margin="0,0,12,10" Click="StartTextRecognition">
                                 <Grid>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                     <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource TealTint}" HorizontalAlignment="Left">
@@ -769,15 +758,15 @@
                                     </Border>
                                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom">
                                         <TextBlock Text="文字识别" FontSize="13" FontWeight="SemiBold"/>
-                                        <TextBlock Text="本地 OCR 提取文字" FontSize="11" Foreground="{DynamicResource Ink4}" Margin="0,4,0,0"/>
+                                        <TextBlock x:Name="OcrDescription" Text="文字识别" TextTrimming="CharacterEllipsis" FontSize="11" Foreground="{DynamicResource Ink4}" Margin="0,4,0,0"/>
                                     </StackPanel>
                                 </Grid>
                             </Button>
-                        </Grid>
-
-                        <StackPanel Grid.Row="3" VerticalAlignment="Top">
-                            <UniformGrid x:Name="TranslationActionHost" Columns="3" Margin="0,0,-12,0"/>
-
+                        </UniformGrid>
+                        <StackPanel Grid.Row="3">
+                            <DockPanel><Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="自定义首页" Padding="10,0" Height="28" Click="EditTiles"/>
+                                <TextBlock x:Name="RecentLabel" Text="最近保存" Foreground="{DynamicResource Ink2}" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/></DockPanel>
+                            <UniformGrid x:Name="Recents" Columns="4" Margin="0,8,0,0"/>
                         </StackPanel>
 
                         <!-- 命令面板 -->
@@ -803,32 +792,13 @@
                             <Border x:Name="HomeTips" Margin="0,0,0,12" Style="{StaticResource Card}" Padding="16,14" VerticalAlignment="Top">
                                         <StackPanel>
                                             <Button Style="{StaticResource Ghost}" x:Name="RecoveryLink" Content="发现中断的录屏 · 点击恢复" Click="RecoverVideo" Visibility="Collapsed" Margin="0,0,0,8"/>
-                                            <TextBlock x:Name="KeyConflicts" Foreground="{DynamicResource Ink2}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
+                                            <TextBlock x:Name="KeyConflicts" Cursor="Hand" ToolTip="点击设置快捷键" MouseLeftButtonUp="JumpKeys" Foreground="{DynamicResource Ink2}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
                                             <Expander Header="快速入门" x:Name="FirstSteps" Foreground="{DynamicResource Ink}" Margin="0,0,0,12">
                                                 <StackPanel><TextBlock TextWrapping="Wrap" Margin="0,6" FontSize="12" LineHeight="20" Text="① 点击开始截图，拖动框选或单击窗口。&#10;② 标注后按 Enter 复制，Esc 退出。&#10;③ 选中文字后使用划词翻译热键。&#10;④ 在设置中调整热键和保存位置。"/>
                                                 <Button Content="知道了" Style="{StaticResource Ghost}" Click="FinishGuide" HorizontalAlignment="Left" Padding="10,3"/></StackPanel>
                                             </Expander>
-                                            <TextBlock Text="小技巧" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,11"/>
-                                            <StackPanel>
-                                                <DockPanel Margin="0,0,0,9">
-                                                    <TextBlock DockPanel.Dock="Left" Text="&#xEC9C;" FontFamily="{StaticResource IconFont}" FontSize="13"
-                                                               Foreground="{DynamicResource Accent}" VerticalAlignment="Top" Margin="0,1,9,0"/>
-                                                    <TextBlock Text="截图后可贴到桌面置顶，和原稿并排对照" FontSize="11" Foreground="{DynamicResource Ink3}"
-                                                               TextWrapping="Wrap" LineHeight="16"/>
-                                                </DockPanel>
-                                                <DockPanel Margin="0,0,0,9">
-                                                    <TextBlock DockPanel.Dock="Left" Text="&#xEBA1;" FontFamily="{StaticResource IconFont}" FontSize="13"
-                                                               Foreground="{DynamicResource Pink}" VerticalAlignment="Top" Margin="0,1,9,0"/>
-                                                    <TextBlock Text="表格可导出 TSV，文档导出可编辑 RTF" FontSize="11" Foreground="{DynamicResource Ink3}"
-                                                               TextWrapping="Wrap" LineHeight="16"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Left" Text="&#xEBBE;" FontFamily="{StaticResource IconFont}" FontSize="13"
-                                                               Foreground="{DynamicResource Teal}" VerticalAlignment="Top" Margin="0,1,9,0"/>
-                                                    <TextBlock Text="翻译可贴回原图，也可左右对照" FontSize="11" Foreground="{DynamicResource Ink3}"
-                                                               TextWrapping="Wrap" LineHeight="16"/>
-                                                </DockPanel>
-                                            </StackPanel>
+                                            <DockPanel Margin="0,0,0,7"><Button DockPanel.Dock="Right" Style="{StaticResource Chip}" Content="换一条" Click="RotateTip"/><TextBlock Text="小技巧" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/></DockPanel>
+                                            <TextBlock x:Name="HomeTip" FontSize="12" Foreground="{DynamicResource Ink2}" TextWrapping="Wrap" LineHeight="19"/>
                                         </StackPanel>
                                     </Border>
                             <Border Style="{StaticResource Card}">
@@ -874,7 +844,7 @@
                         <StackPanel>
                             <TextBlock Text="素材库" FontSize="19" FontWeight="SemiBold"/>
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
-                                <TextBox x:Name="LibrarySearch" ToolTip="文件名或图片内文字，按 Enter 搜索"
+                                <TextBox x:Name="LibrarySearch" ToolTip="文件名、图片文字或日期（2026-12-15），按 Enter 搜索"
                                          AutomationProperties.Name="搜索素材" Width="230" Height="28"
                                          Background="{DynamicResource SurfaceInset}" Foreground="{DynamicResource Ink}"
                                          BorderBrush="{DynamicResource LineMid}" Padding="7,4" KeyDown="LibrarySearchKey"/>
@@ -909,15 +879,35 @@
                         </StackPanel>
                     </Grid>
 
-                    <StackPanel x:Name="TypeFilters" Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,14">
+                    <DockPanel Grid.Row="1" Margin="0,0,0,12">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <TextBlock x:Name="PickCount" VerticalAlignment="Center" Foreground="{DynamicResource Ink3}" Margin="0,0,8,0"/>
+                            <Button Style="{StaticResource Chip}" Click="SelectPage" Content="全选本页"/>
+                            <StackPanel x:Name="BatchActions" Orientation="Horizontal" Visibility="Collapsed">
+                            <Button Style="{StaticResource Chip}" Click="CopyPicked" Content="复制" Margin="4,0"/>
+                            <Button Style="{StaticResource Chip}" Content="拼接 / 压缩" Click="ProcessPicked" Margin="0,0,4,0"/>
+                            <Button Style="{StaticResource Chip}" Click="ExportPicked" Content="导出" Margin="0,0,4,0"/>
+                            <Button Style="{StaticResource Chip}" Click="DeletePicked" Content="删除"/>
+                            <Button Style="{StaticResource Chip}" Click="UnselectFiles" Content="取消"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,10,0">
+                            <Button x:Name="FavoritesOnly" Style="{StaticResource Chip}" Content="收藏" Click="FilterStars"/>
+                            <Slider x:Name="ThumbScale" Width="86" Minimum="120" Maximum="252" Value="150" TickFrequency="12" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="ResizeThumbs" ToolTip="缩略图尺寸 · Ctrl + 滚轮"/>
+                        </StackPanel>
+                        <StackPanel x:Name="TypeFilters" Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,14">
                         <Button x:Name="FilterAll" Style="{StaticResource Chip}" Click="FilterAll_Click" Content="全部" Margin="0,0,4,0"/>
                         <Button x:Name="FilterImage" Style="{StaticResource Chip}" Click="FilterImage_Click" Content="图片" Margin="0,0,4,0"/>
                         <Button x:Name="FilterGif" Style="{StaticResource Chip}" Click="FilterGif_Click" Content="GIF" Margin="0,0,4,0"/>
                         <Button x:Name="FilterVideo" Style="{StaticResource Chip}" Click="FilterVideo_Click" Content="录像"/>
                     </StackPanel>
+                    </DockPanel>
 
-                    <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                        <WrapPanel x:Name="LibraryGrid" Orientation="Horizontal"/>
+                    <ScrollViewer x:Name="LibraryScroll" PreviewMouseWheel="ZoomThumbs" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <Grid Background="Transparent" PreviewMouseLeftButtonDown="PickStart" PreviewMouseMove="PickMove" PreviewMouseLeftButtonUp="PickEnd" LostMouseCapture="PickLost">
+                            <WrapPanel x:Name="LibraryGrid"/>
+                            <Canvas IsHitTestVisible="False"><Rectangle x:Name="PickBox" Stroke="#408AFF" Fill="#25408AFF" Visibility="Collapsed"/></Canvas>
+                        </Grid>
                     </ScrollViewer>
 
                     <StackPanel x:Name="LibraryPager" Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0" Visibility="Collapsed">
@@ -949,35 +939,67 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <StackPanel Margin="0,0,0,14">
-                        <TextBlock Text="设置" FontSize="19" FontWeight="SemiBold"/>
-                    </StackPanel>
-
-                    <Grid Grid.Row="1">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="198"/>
-                            <ColumnDefinition Width="16"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <!-- 子标题列 -->
-                        <Border Style="{StaticResource Card}" Padding="8,12" VerticalAlignment="Top">
-                            <StackPanel>
-                                <RadioButton x:Name="NavRegular" GroupName="SettingsNav" Style="{StaticResource NavItem}"
-                                             Content="常规" Tag="快捷键" Checked="SettingsTabChecked"/>
-                                <RadioButton x:Name="NavServices" GroupName="SettingsNav" Style="{StaticResource NavItem}"
-                                             Content="识别与翻译" Tag="就绪" Checked="SettingsTabChecked"/>
-                                <RadioButton x:Name="NavTranslationServices" GroupName="SettingsNav" Style="{StaticResource NavItem}"
-                                             Content="翻译服务" Checked="SettingsTabChecked"/>
-                                <RadioButton x:Name="NavApi" GroupName="SettingsNav" Style="{StaticResource NavItem}"
-                                             Content="自定义 API" Tag="未填" Checked="SettingsTabChecked"/>
-                                <RadioButton x:Name="NavToolbar" GroupName="SettingsNav" Style="{StaticResource NavItem}"
-                                             Content="工具栏" Tag="排序" Checked="SettingsTabChecked"/>
-                                <RadioButton x:Name="NavAbout" GroupName="SettingsNav" Style="{StaticResource NavItem}"
-                                             Content="关于" Checked="SettingsTabChecked"/>
-                            </StackPanel>
-                        </Border>
-
+                            <DockPanel Margin="0,0,0,16">
+                                <DockPanel DockPanel.Dock="Right">
+                                    <TextBlock Text="搜索设置" VerticalAlignment="Center" Foreground="{DynamicResource Ink3}" Margin="0,0,8,0"/><TextBlock x:Name="SavedState" VerticalAlignment="Center" Foreground="{DynamicResource Success}" Margin="0,0,14,0"/>
+                                    <TextBox x:Name="SettingsFind" AutomationProperties.Name="搜索设置" Style="{StaticResource Field}" Width="205" Height="30" KeyDown="FindOptionKey" TextChanged="FindOptionChanged" ToolTip="搜索设置，回车跳转"/>
+                                </DockPanel>
+                                <TextBlock Text="设置" FontSize="18" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                                <TextBlock Text="  /  " FontSize="17" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="SectionHeading" FontSize="19" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="192"/>
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource Card}" Padding="6,4,6,8" VerticalAlignment="Top">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <TextBlock Text="基础设置" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Ink3}" Margin="14,10,0,6"/>
+                                            <RadioButton x:Name="NavRegular" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="常规">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="常规"/></StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="NavKeys" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="快捷键">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE765;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="快捷键"/></StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="NavStorage" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="保存与素材">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE838;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="保存与素材"/></StackPanel>
+                                            </RadioButton>
+                                            <TextBlock Text="截图工具" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Ink3}" Margin="14,10,0,6"/>
+                                            <RadioButton x:Name="NavCapture" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="截图">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE722;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="截图"/></StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="NavRecording" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="录屏">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE714;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="录屏"/></StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="NavToolbar" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="截图工具栏">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70F;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="截图工具栏"/></StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="NavServices" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="文字识别">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8C1;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="文字识别"/></StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="NavQr" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="二维码">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xED14;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="二维码"/></StackPanel>
+                                            </RadioButton>
+                                            <TextBlock Text="翻译设置" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Ink3}" Margin="14,10,0,6"/>
+                                            <RadioButton x:Name="NavTranslationServices" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="翻译服务">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE774;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="翻译服务"/></StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="NavPreferences" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="翻译偏好">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE9E9;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="翻译偏好"/></StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="NavApi" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="自定义 API">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE943;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="自定义 API"/></StackPanel>
+                                            </RadioButton>
+                                            <TextBlock Text="其他" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Ink3}" Margin="14,10,0,6"/>
+                                            <RadioButton x:Name="NavAbout" GroupName="SettingsNav" Style="{StaticResource NavItem}" Checked="SettingsTabChecked" AutomationProperties.Name="关于">
+                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE946;" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="关于"/></StackPanel>
+                                            </RadioButton>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Border>
                         <ScrollViewer x:Name="SettingsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0" Focusable="False">
                             <Grid>
@@ -991,34 +1013,22 @@
 
                                     <!-- 左列 -->
                                     <StackPanel Grid.Column="0">
-
-                                        <!-- 截图快捷键 -->
+                                        <!-- 外观 -->
                                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                                             <StackPanel>
-                                                <TextBlock Text="截图快捷键" FontSize="13" FontWeight="SemiBold"/>
-                                                <TextBlock Text="按下后可选择窗口、拖动框选或按空格选整屏" FontSize="11" Foreground="{DynamicResource Ink4}"
-                                                           Margin="0,4,0,14"/>
-                                                <WrapPanel>
-                                                    <Button x:Name="KeyEditor" Style="{StaticResource Ghost}" PreviewKeyDown="ReadShortcut"
-                                                            Click="BeginKeyEdit" Margin="0,0,6,0" FontFamily="Cascadia Mono, Consolas"
-                                                            Height="32" Padding="10,0"/>
-                                                    <Button Content="恢复默认" Style="{StaticResource Ghost}" Click="ResetKey"
-                                                            Margin="0,0,6,0" Height="32" Padding="10,0"/>
-                                                    <Button Content="清空" Style="{StaticResource Ghost}" Click="ClearKey"
-                                                            Height="32" Padding="10,0"/>
-                                                </WrapPanel>
-                                                <TextBlock x:Name="ShortcutStatus" FontSize="11" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap"
-                                                           Margin="0,10,0,0"/>
-                                            </StackPanel>
-                                        </Border>
-
-                                        <!-- 翻译热键 -->
-                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
-                                            <StackPanel>
-                                                <TextBlock Text="翻译热键" FontSize="13" FontWeight="SemiBold"/>
-                                                <TextBlock Text="改成你顺手的组合，清空即停用" FontSize="11" Foreground="{DynamicResource Ink4}"
-                                                           Margin="0,4,0,10"/>
-                                                <StackPanel x:Name="TranslationHotkeyHost"/>
+                                                <TextBlock Text="外观" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="深色适合长时间盯着看，浅色适合白天和投影" FontSize="11"
+                                                           Foreground="{DynamicResource Ink4}" Margin="0,4,0,12"/>
+                                                <Border Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}"
+                                                        BorderThickness="1" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <RadioButton x:Name="ThemeSystem" GroupName="ThemePick" Style="{StaticResource Seg}" Content="跟随系统" Checked="PickTheme"/>
+                                                        <RadioButton x:Name="ThemeDark" GroupName="ThemePick" Style="{StaticResource Seg}"
+                                                                     Content="深色" Checked="PickTheme"/>
+                                                        <RadioButton x:Name="ThemeLight" GroupName="ThemePick" Style="{StaticResource Seg}"
+                                                                     Content="浅色" Checked="PickTheme"/>
+                                                    </StackPanel>
+                                                </Border>
                                             </StackPanel>
                                         </Border>
 
@@ -1048,6 +1058,10 @@
                                                 <TextBlock Text="均衡和极速会在内存中缓存译文 2 分钟。" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Ink3}" Margin="0,7,0,0"/>
                                                 </StackPanel>
                                                 </Border>
+                                    </StackPanel>
+
+                                    <!-- 右列 -->
+                                    <StackPanel Grid.Column="2">
                                                 <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                                                 <StackPanel>
                                                 <TextBlock Text="启动与运行" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,12"/>
@@ -1095,29 +1109,79 @@
                                             </StackPanel>
                                         </Border>
 
+                                        <!-- 网络 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="网络" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="境外服务（谷歌 / 微软 / Yandex）或公司网络需要代理时填这里" FontSize="11"
+                                                           Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                                                <TextBlock Text="代理地址（可选，http://127.0.0.1:7890 这种）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
+                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                        Padding="9,0" Height="30" Margin="0,5,0,0">
+                                                    <TextBox x:Name="ProxyBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink2}"
+                                                             FontFamily="Cascadia Mono, Consolas" FontSize="11.5" VerticalContentAlignment="Center"
+                                                             LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+
+                                </Grid>
+                                <Grid x:Name="PageKeys" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 左列 -->
+                                    <StackPanel Grid.Column="0">
+                                        <!-- 截图快捷键 -->
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="截图快捷键" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="按下后可选择窗口、拖动框选或按空格选整屏" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           Margin="0,4,0,14"/>
+                                                <WrapPanel>
+                                                    <Button x:Name="KeyEditor" Style="{StaticResource Ghost}" PreviewKeyDown="ReadShortcut"
+                                                            Click="BeginKeyEdit" Margin="0,0,6,0" FontFamily="Cascadia Mono, Consolas"
+                                                            Height="32" Padding="10,0"/>
+                                                    <Button Content="恢复默认" Style="{StaticResource Ghost}" Click="ResetKey"
+                                                            Margin="0,0,6,0" Height="32" Padding="10,0"/>
+                                                    <Button Content="清空" Style="{StaticResource Ghost}" Click="ClearKey"
+                                                            Height="32" Padding="10,0"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="ShortcutStatus" FontSize="11" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap"
+                                                           Margin="0,10,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+
                                     </StackPanel>
 
                                     <!-- 右列 -->
                                     <StackPanel Grid.Column="2">
-
-                                        <!-- 外观 -->
+                                        <!-- 翻译热键 -->
                                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                                             <StackPanel>
-                                                <TextBlock Text="外观" FontSize="13" FontWeight="SemiBold"/>
-                                                <TextBlock Text="深色适合长时间盯着看，浅色适合白天和投影" FontSize="11"
-                                                           Foreground="{DynamicResource Ink4}" Margin="0,4,0,12"/>
-                                                <Border Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}"
-                                                        BorderThickness="1" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <RadioButton x:Name="ThemeDark" GroupName="ThemePick" Style="{StaticResource Seg}"
-                                                                     Content="深色" Checked="PickTheme"/>
-                                                        <RadioButton x:Name="ThemeLight" GroupName="ThemePick" Style="{StaticResource Seg}"
-                                                                     Content="浅色" Checked="PickTheme"/>
-                                                    </StackPanel>
-                                                </Border>
+                                                <TextBlock Text="翻译热键" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="改成你顺手的组合，清空即停用" FontSize="11" Foreground="{DynamicResource Ink4}"
+                                                           Margin="0,4,0,10"/>
+                                                <StackPanel x:Name="TranslationHotkeyHost"/>
                                             </StackPanel>
                                         </Border>
 
+                                    </StackPanel>
+
+                                </Grid>
+                                <Grid x:Name="PageStorage" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 左列 -->
+                                    <StackPanel Grid.Column="0">
                                         <!-- 保存目录 -->
                                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                                             <StackPanel>
@@ -1166,21 +1230,10 @@
                                             </StackPanel>
                                         </Border>
 
-                                        <!-- 网络 -->
-                                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
-                                            <StackPanel>
-                                                <TextBlock Text="网络" FontSize="13" FontWeight="SemiBold"/>
-                                                <TextBlock Text="境外服务（谷歌 / 微软 / Yandex）或公司网络需要代理时填这里" FontSize="11"
-                                                           Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" Margin="0,4,0,12"/>
-                                                <TextBlock Text="代理地址（可选，http://127.0.0.1:7890 这种）" FontSize="10.5" Foreground="{DynamicResource Ink4}"/>
-                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="8" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
-                                                        Padding="9,0" Height="30" Margin="0,5,0,0">
-                                                    <TextBox x:Name="ProxyBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink2}"
-                                                             FontFamily="Cascadia Mono, Consolas" FontSize="11.5" VerticalContentAlignment="Center"
-                                                             LostKeyboardFocus="ApiFieldChanged" KeyDown="ApiFieldKey"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- 右列 -->
+                                    <StackPanel Grid.Column="2">
                                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                                             <StackPanel>
                                                 <DockPanel>
@@ -1241,44 +1294,107 @@
                                     </StackPanel>
 
                                 </Grid>
+                                <StackPanel x:Name="PageCapture" Visibility="Collapsed">
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <DockPanel><Button DockPanel.Dock="Right" Content="恢复本页默认" Tag="Capture" Click="ResetMedia" Style="{StaticResource Ghost}" Height="30" Padding="10,0"/>
+                                                <TextBlock Text="选区与辅助" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold"/></DockPanel>
+                                            <DockPanel Margin="0,16,0,4">
+                                                <CheckBox x:Name="OptionWindowRecognition" Style="{StaticResource Switch}" DockPanel.Dock="Right" Tag="WindowRecognition" AutomationProperties.Name="自动识别窗口" Click="SaveMedia"/>
+                                                <StackPanel><TextBlock Text="自动识别窗口" FontSize="13"/><TextBlock Text="单击选择窗口，拖动自由框选" Foreground="{DynamicResource Ink3}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,16,0,4">
+                                                <CheckBox x:Name="OptionCaptureLens" Style="{StaticResource Switch}" DockPanel.Dock="Right" Tag="CaptureLens" AutomationProperties.Name="截图时显示放大镜" Click="SaveMedia"/>
+                                                <StackPanel><TextBlock Text="截图时显示放大镜" FontSize="13"/><TextBlock Text="截图过程中也可以按 Z 切换" Foreground="{DynamicResource Ink3}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel x:Name="PageRecording" Visibility="Collapsed">
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <DockPanel><Button DockPanel.Dock="Right" Content="恢复本页默认" Tag="Recording" Click="ResetMedia" Style="{StaticResource Ghost}" Height="30" Padding="10,0"/>
+                                                <TextBlock Text="MP4 画质与录制默认值" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold"/></DockPanel>
+                                            <WrapPanel Margin="0,12,0,0">
+                                                <RadioButton x:Name="VideoPreset0" Style="{StaticResource Seg}" Content="精简  15 FPS · 4 Mbps" Tag="0" GroupName="VideoQuality" Click="PickQuality"/>
+                                                <RadioButton x:Name="VideoPreset1" Style="{StaticResource Seg}" Content="标准  30 FPS · 8 Mbps" Tag="1" GroupName="VideoQuality" Click="PickQuality"/>
+                                                <RadioButton x:Name="VideoPreset2" Style="{StaticResource Seg}" Content="高清  30 FPS · 16 Mbps" Tag="2" GroupName="VideoQuality" Click="PickQuality"/>
+                                                <RadioButton x:Name="VideoPreset3" Style="{StaticResource Seg}" Content="流畅  60 FPS · 32 Mbps" Tag="3" GroupName="VideoQuality" Click="PickQuality"/>
+                                            </WrapPanel>
+                                            <TextBlock x:Name="QualitySummary" Foreground="{DynamicResource Ink3}" Margin="0,6,0,0"/>
+                                            <DockPanel Margin="0,16,0,4">
+                                                <CheckBox x:Name="OptionRecordSound" Style="{StaticResource Switch}" DockPanel.Dock="Right" Tag="RecordSound" AutomationProperties.Name="系统声音" Click="SaveMedia"/>
+                                                <StackPanel><TextBlock Text="系统声音" FontSize="13"/><TextBlock Text="麦克风仍须在每次录制前单独开启" Foreground="{DynamicResource Ink3}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,16,0,4">
+                                                <CheckBox x:Name="OptionRecordCountdown" Style="{StaticResource Switch}" DockPanel.Dock="Right" Tag="RecordCountdown" AutomationProperties.Name="录制前倒计时" Click="SaveMedia"/>
+                                                <StackPanel><TextBlock Text="录制前倒计时" FontSize="13"/><TextBlock Text="等待 3 秒再开始录制" Foreground="{DynamicResource Ink3}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,16,0,4">
+                                                <CheckBox x:Name="OptionRecordClicks" Style="{StaticResource Switch}" DockPanel.Dock="Right" Tag="RecordClicks" AutomationProperties.Name="鼠标点击高亮" Click="SaveMedia"/>
+                                                <StackPanel><TextBlock Text="鼠标点击高亮" FontSize="13"/><TextBlock Text="在成片中标出点击位置" Foreground="{DynamicResource Ink3}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,16,0,4">
+                                                <CheckBox x:Name="OptionRecordKeys" Style="{StaticResource Switch}" DockPanel.Dock="Right" Tag="RecordKeys" AutomationProperties.Name="快捷键回显" Click="SaveMedia"/>
+                                                <StackPanel><TextBlock Text="快捷键回显" FontSize="13"/><TextBlock Text="录制演示时显示按键组合" Foreground="{DynamicResource Ink3}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,16,0,4">
+                                                <CheckBox x:Name="OptionRecordLens" Style="{StaticResource Switch}" DockPanel.Dock="Right" Tag="RecordLens" AutomationProperties.Name="跟随鼠标放大" Click="SaveMedia"/>
+                                                <StackPanel><TextBlock Text="跟随鼠标放大" FontSize="13"/><TextBlock Text="将 2 倍放大区域录入画面" Foreground="{DynamicResource Ink3}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel x:Name="PageQr" Visibility="Collapsed">
+                                    <Border Style="{StaticResource Card}" Padding="20">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <CheckBox x:Name="AutoOpenQr" Style="{StaticResource Switch}" DockPanel.Dock="Right" Click="ChangeQrOpen" AutomationProperties.Name="识别后直接打开网页"/>
+                                                <TextBlock Text="识别后直接打开网页" FontSize="15" FontWeight="SemiBold"/>
+                                            </DockPanel>
+                                            <TextBlock Text="开启后，扫描到单个 HTTP 或 HTTPS 网址时，直接用默认浏览器打开。请仅扫描可信来源的二维码。" Margin="0,9,24,0" TextWrapping="Wrap" Foreground="{DynamicResource Ink2}" LineHeight="20"/>
+                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,18"/>
+                                            <TextBlock Text="其他扫码结果" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="普通文本、非网页链接和无法打开的网址会保留在结果窗口，方便查看、复制或重新扫码。" TextWrapping="Wrap" Margin="0,7,0,0" Foreground="{DynamicResource Ink3}" LineHeight="20"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
 
-                                <!-- 识别与翻译 -->
                                 <Grid x:Name="PageServices" Visibility="Collapsed">
                                     <Border Style="{StaticResource Card}" VerticalAlignment="Top">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="识别与翻译" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                                <Border x:Name="ServiceBadge" Background="{DynamicResource SuccessTint}" BorderBrush="{DynamicResource SuccessLine}" BorderThickness="1"
-                                                        CornerRadius="6" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="ServiceBadgeText" Text="离线可用" FontSize="10" Foreground="{DynamicResource Success}"/>
-                                                </Border>
-                                            </StackPanel>
-                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="17" Margin="0,8,0,0"
-                                                       MaxWidth="640" HorizontalAlignment="Left"
-                                                       Text="点一张卡片就是选一家服务；免费的直接能用，要密钥的会在下面出现输入框。"/>
-
-                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,16,0,14"/>
-
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="文字识别" FontSize="12" FontWeight="SemiBold"/>
+                                                <TextBlock Text="识别引擎" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                                 <TextBlock x:Name="OcrCurrent" FontSize="10.5" Foreground="{DynamicResource Ink4}"
                                                            VerticalAlignment="Center" Margin="10,0,0,0"/>
                                             </StackPanel>
                                             <WrapPanel x:Name="OcrProviderGrid" Margin="0,10,0,2"/>
-
-                                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                                <TextBlock Text="翻译引擎" FontSize="12" FontWeight="SemiBold"/>
-                                                <TextBlock x:Name="TransCurrent" FontSize="10.5" Foreground="{DynamicResource Ink4}"
-                                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
-                                            </StackPanel>
+                                            <Border x:Name="OcrConfig" Background="{DynamicResource SurfaceInset}" Padding="14" CornerRadius="10" Margin="0,14,0,0">
+                                                <StackPanel>
+                                                    <StackPanel x:Name="OcrFields"/>
+                                                    <DockPanel Margin="0,12,0,0">
+                                                        <Button Content="测试识别" Tag="OCR" Style="{StaticResource Ghost}" Height="30" Padding="12,0" Click="RunSelfTest" DockPanel.Dock="Right"/>
+                                                        <TextBlock x:Name="OcrStatus" TextWrapping="Wrap" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
+                                                    </DockPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <Grid x:Name="PagePreferences" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                            <StackPanel>
+                                                <TextBlock Text="语言与专业方向" FontSize="14" FontWeight="SemiBold"/>
+                                                <StackPanel x:Name="LanguageOptions" Margin="0,6,0,0"/>
                                             <Grid Margin="0,14,0,2">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="*"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="自动识别并翻译为" Margin="0,0,12,0" FontSize="11.5" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
-                                                <ComboBox Grid.Column="1" x:Name="TargetLanguagePicker" Width="112" MinHeight="28"
+                                                <TextBlock Text="默认译文语言" Width="90" FontSize="12" Foreground="{DynamicResource Ink3}" VerticalAlignment="Center"/>
+                                                <ComboBox Grid.Column="1" x:Name="TargetLanguagePicker" Width="246" MinHeight="28"
                                                           Foreground="{DynamicResource Ink}" AutomationProperties.Name="翻译目标语言"
                                                           SelectionChanged="PickLanguage">
                                                     <ComboBox.ItemContainerStyle>
@@ -1342,6 +1458,7 @@
                                                 <TextBlock x:Name="LangHint" Grid.Column="2" FontSize="11" Foreground="{DynamicResource Ink4}"
                                                            VerticalAlignment="Center" Margin="14,0,0,0" TextTrimming="CharacterEllipsis"/>
                                             </Grid>
+                                            <StackPanel x:Name="SpecializedOptions"/>
                                             <Expander Header="自定义语言" Foreground="{DynamicResource Ink2}" Margin="0,8,0,0">
                                                 <StackPanel Margin="4,6">
                                                     <TextBlock Text="每行填写语言名=代码，例如 意大利语=it 或 泰语=th。服务须支持对应语种。删除一行并保存即可移除。" TextWrapping="Wrap" Foreground="{DynamicResource Ink3}" FontSize="11"/>
@@ -1349,44 +1466,18 @@
                                                     <Button Content="保存语言" Style="{StaticResource Ghost}" Click="SaveLanguages" HorizontalAlignment="Left" Height="28" Padding="12,0"/>
                                                 </StackPanel>
                                             </Expander>
-                                            <WrapPanel x:Name="TranslateProviderGrid" Margin="0,10,0,2"/>
-
-
-                                            <Border x:Name="ProviderConfig" Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
-                                                    CornerRadius="11" Padding="14,12" Margin="0,14,0,0">
-                                                <StackPanel>
-                                                    <Grid>
-                                                        <Grid.RowDefinitions>
-                                                            <RowDefinition Height="Auto"/>
-                                                            <RowDefinition Height="Auto"/>
-                                                        </Grid.RowDefinitions>
-                                                        <DockPanel>
-                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                                <Button Content="测免费翻译" Style="{StaticResource Ghost}" Height="28"
-                                                                        Padding="11,0" Click="ProbeFreeTranslates"/>
-                                                                <Button Content="自检这一项" Style="{StaticResource Ghost}" Height="28"
-                                                                        Padding="11,0" Margin="6,0,0,0" Click="RunSelfTest"/>
-                                                            </StackPanel>
-                                                            <TextBlock x:Name="ProviderConfigTitle" FontSize="12"
-                                                                       FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                                        </DockPanel>
-                                                        <TextBlock x:Name="ProviderConfigHint" Grid.Row="1" FontSize="10.5"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="15"
-                                                                   Margin="0,5,0,0"/>
-                                                    </Grid>
-                                                    <StackPanel x:Name="ProviderFields" Margin="0,10,0,0"/>
-                                                </StackPanel>
-                                            </Border>
-
-                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,16,0,14"/>
-
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource Card}">
+                                            <StackPanel>
+                                                <TextBlock Text="图片翻译" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,14"/>
                                             <Grid Margin="0,0,0,10">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="*"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="译文呈现" FontSize="11.5" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="译文呈现" Width="90" FontSize="11.5" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                                                     <Button x:Name="LayoutOverlay" Style="{StaticResource Chip}" Content="覆盖原图"
                                                             Click="PickLayout" Tag="Overlay" Margin="0,0,6,0"/>
@@ -1396,20 +1487,20 @@
                                                 <TextBlock x:Name="LayoutNote" Grid.Column="2" FontSize="11" Foreground="{DynamicResource Ink4}"
                                                            VerticalAlignment="Center" Margin="14,0,0,0" TextTrimming="CharacterEllipsis"/>
                                             </Grid>
-
-
-
-                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,16,0,14"/>
-                                            <DockPanel>
-                                                <Button Content="自检当前组合" Style="{StaticResource Primary}" Height="34" Padding="16,0"
-                                                        DockPanel.Dock="Left" Click="RunSelfTest" Margin="0,0,14,0"/>
-                                                <TextBlock x:Name="ServiceStatus" FontSize="11" Foreground="{DynamicResource Ink4}"
-                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                            </DockPanel>
-                                        </StackPanel>
-                                    </Border>
+                                            <Expander Header="工程术语库 · 译为中文" Foreground="{DynamicResource Ink2}" Margin="0,8,0,0">
+                                                <StackPanel Margin="4,6">
+                                                    <TextBlock Text="每行填写 原文=译文，例如 Dead load=恒载。整行或单元格匹配时直接使用。自定义模型翻译句子时会收到相关术语。" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Ink3}"/>
+                                                    <TextBox x:Name="Glossary" Style="{StaticResource Field}" Height="96" MaxLength="12000" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,6"/>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Button Style="{StaticResource Ghost}" Height="28" Padding="12,0" Content="保存术语" Click="SaveGlossary"/>
+                                                        <TextBlock x:Name="TermStatus" Margin="10,0" VerticalAlignment="Center" Foreground="{DynamicResource Ink2}"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Expander>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
                                 </Grid>
-
                                 <!-- 自定义 API -->
                                 <Grid x:Name="PageApi" Visibility="Collapsed">
                                     <Border Style="{StaticResource Card}" VerticalAlignment="Top">
@@ -1575,138 +1666,90 @@
                                 </Grid>
 
                                 <Grid x:Name="PageTranslationServices" Visibility="Collapsed">
+                                    <StackPanel>
                                     <Border Style="{StaticResource Card}" VerticalAlignment="Top">
                                         <StackPanel>
-                                            <DockPanel Margin="0,0,0,14">
-                                                <Button Content="配置默认引擎和凭证" DockPanel.Dock="Right" Style="{StaticResource Ghost}"
-                                                        Height="30" Click="OpenTranslationEngineSettings"/>
-                                                <TextBlock Text="翻译服务" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                            </DockPanel>
-                                            <StackPanel x:Name="TranslationServicesHost"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0">
+                                                <TextBlock Text="默认翻译引擎" FontSize="12" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="TransCurrent" FontSize="10.5" Foreground="{DynamicResource Ink4}"
+                                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                            </StackPanel>
+                                            <WrapPanel x:Name="TranslateProviderGrid" Margin="0,10,0,2"/>
+
+
+                                            <Border x:Name="ProviderConfig" Background="{DynamicResource SurfaceInset}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1"
+                                                    CornerRadius="11" Padding="14,12" Margin="0,14,0,0">
+                                                <StackPanel>
+                                                    <Grid>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto"/>
+                                                            <RowDefinition Height="Auto"/>
+                                                        </Grid.RowDefinitions>
+                                                        <DockPanel>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                                <Button Content="测试免费服务" Style="{StaticResource Ghost}" Height="28"
+                                                                        Padding="11,0" Click="ProbeFreeTranslates"/>
+                                                                <Button Content="测试翻译" Style="{StaticResource Ghost}" Height="28"
+                                                                        Padding="11,0" Margin="6,0,0,0" Click="RunSelfTest"/>
+                                                            </StackPanel>
+                                                            <TextBlock x:Name="ProviderConfigTitle" FontSize="12"
+                                                                       FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                        </DockPanel>
+                                                        <TextBlock x:Name="ProviderConfigHint" Grid.Row="1" FontSize="10.5"
+                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="15"
+                                                                   Margin="0,5,0,0"/>
+                                                    </Grid>
+                                                    <StackPanel x:Name="ProviderFields" Margin="0,10,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                                <TextBlock x:Name="ServiceStatus" Margin="0,10,0,0" FontSize="12" Foreground="{DynamicResource Ink4}"
+                                                           VerticalAlignment="Center" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
+                                    <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                                            <StackPanel x:Name="TranslationServicesHost"/>
+                                    </Border>
+                                    </StackPanel>
                                 </Grid>
 
                                 <StackPanel x:Name="PageAbout" Visibility="Collapsed">
-                                    <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,0,0,14">
+                                    <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,0,0,12">
                                         <StackPanel>
-                                            <TextBlock Text="关于 kakapia" FontSize="17" FontWeight="SemiBold"/>
-                                            <TextBlock x:Name="AboutVersion" Text="kakapia" FontSize="11.5" Foreground="{DynamicResource Ink3}" Margin="0,6,0,0"/>
-                                            <TextBlock Margin="0,8,0,0" TextWrapping="Wrap">
-                                                <Run Text="项目地址 "/>
-                                                <Hyperlink NavigateUri="https://github.com/change12321/kakapia"
-                                                           Foreground="{DynamicResource Ink3}" RequestNavigate="OpenProjectAddress">github.com/change12321/kakapia</Hyperlink>
-                                                <Run Text="    "/>
-                                                <Hyperlink NavigateUri="https://github.com/change12321/kakapia/releases" Foreground="{DynamicResource Ink2}" RequestNavigate="OpenProjectAddress">下载与历史版本</Hyperlink>
-                                            </TextBlock>
-                                            <WrapPanel Margin="0,12,0,2">
-                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="检查更新" Click="CheckVersion" Margin="0,0,6,4"/>
-                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="导入升级包" Click="ImportUpgrade" ToolTip="联网核验 GitHub 完整包，解压到同级新目录，保留旧版" Margin="0,0,6,4"/>
-                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="导出配置" Click="ExportSettings" Margin="0,0,6,4"/>
-                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="导入配置" Click="RestoreSettings" Margin="0,0,6,4"/>
-                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="撤销恢复" Click="UndoRestore" Margin="0,0,6,4"/>
-                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="清理搜图缓存" Click="ClearSearchCache" Margin="0,0,6,4"/>
-                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="恢复分段录屏" Click="RecoverVideo" Margin="0,0,6,4"/>
-                                                <Button Style="{StaticResource Ghost}" Padding="10,0" Height="30" Content="诊断目录" Click="OpenDiagnostics" ToolTip="查看 actions.log，目录内含个人配置，请勿整体分享" Margin="0,0,6,4"/>
-                                            </WrapPanel>
-                                            <TextBlock x:Name="StorageSummary" Foreground="{DynamicResource Ink2}" FontSize="12" TextWrapping="Wrap" Margin="0,4"/>
-                                            <CheckBox x:Name="AutomaticCheck" Foreground="{DynamicResource Ink2}" FontSize="11.5" Margin="0,4,0,6" Content="打开主界面时检查 GitHub 更新（含测试版，每日一次）" Click="SetAutoCheck"/>
-                                            <TextBlock x:Name="MaintenanceStatus" FontSize="11.5" Foreground="{DynamicResource Ink3}" TextWrapping="Wrap">
-                                            </TextBlock>
-                                            <TextBlock Text="截图、贴图、标注、录屏、文字识别与翻译"
-                                                       FontSize="12" Foreground="{DynamicResource Ink3}" Margin="0,5,0,0"/>
-                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,14"/>
-                                            <DockPanel Margin="0,0,0,8">
-                                                <TextBlock Text="微信 OCR · 本地 PaddleOCR" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Ink3}"/>
-                                                <TextBlock Text="文字识别" FontSize="11" Foreground="{DynamicResource Ink4}"/>
-                                            </DockPanel>
-                                            <DockPanel Margin="0,0,0,8">
-                                                <TextBlock Text="ScreenRecorderLib" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Ink3}"/>
-                                                <TextBlock Text="录屏" FontSize="11" Foreground="{DynamicResource Ink4}"/>
-                                            </DockPanel>
                                             <DockPanel>
-                                                <TextBlock Text=".NET 11 · WPF · x64" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Ink3}"/>
-                                                <TextBlock Text="运行时" FontSize="11" Foreground="{DynamicResource Ink4}"/>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Style="{StaticResource Ghost}" Height="32" Padding="13,0" Margin="6,0,0,0" Content="检查更新" Click="CheckVersion"/><Button Style="{StaticResource Ghost}" Height="32" Padding="13,0" Margin="6,0,0,0" Content="导入升级包" ToolTip="离线使用时，将完整 ZIP 与配套 SHA256.txt 放在同一目录" Click="ImportUpgrade"/></StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock x:Name="AboutVersion" Text="kakapia" FontSize="19" FontWeight="SemiBold"/>
+                                                    <TextBlock Margin="0,6,0,0"><Hyperlink NavigateUri="https://github.com/change12321/kakapia" Foreground="{DynamicResource Ink2}" RequestNavigate="OpenProjectAddress">github.com/change12321/kakapia</Hyperlink>　<Hyperlink NavigateUri="https://github.com/change12321/kakapia/releases/latest" Foreground="{DynamicResource Ink2}" RequestNavigate="OpenProjectAddress">正式版下载</Hyperlink></TextBlock>
+                                                </StackPanel>
                                             </DockPanel>
-                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,14"/>
-                                            <TextBlock Text="默认保存：图片\kakapia，可在「常规」更改。" Foreground="{DynamicResource Ink3}" TextWrapping="Wrap"/>
-                                            <TextBlock Text="临时复制：%LOCALAPPDATA%\kakapia\clipboard，默认关闭。" Foreground="{DynamicResource Ink3}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                            <CheckBox x:Name="AutomaticCheck" Foreground="{DynamicResource Ink2}" Margin="0,16,0,0" Content="打开主界面时检查更新（含测试版，每天一次）" Click="SetAutoCheck"/>
+                                            <TextBlock x:Name="MaintenanceStatus" Foreground="{DynamicResource Ink2}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
-
-                                    <Border Style="{StaticResource Card}" VerticalAlignment="Top">
-                                        <Grid>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto"/>
-                                                <RowDefinition Height="Auto"/>
-                                                <RowDefinition Height="Auto"/>
-                                            </Grid.RowDefinitions>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="数据与隐私" FontSize="13" FontWeight="SemiBold"/>
-                                                <Border Background="{DynamicResource SuccessTint}" BorderBrush="{DynamicResource SuccessLine}" BorderThickness="1" CornerRadius="6"
-                                                        Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="数据处理" FontSize="10" Foreground="{DynamicResource Success}"/>
-                                                </Border>
-                                            </StackPanel>
-                                            <UniformGrid Grid.Row="1" Columns="3" Margin="0,14,0,0" VerticalAlignment="Top">
-                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="10" Padding="13,12" Margin="0,0,10,0">
-                                                    <StackPanel>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <Border Width="3" Height="13" CornerRadius="2" Background="{DynamicResource AccentDeep}"
-                                                                    VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                                            <TextBlock Text="截图与识别" FontSize="12" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
-                                                        </StackPanel>
-                                                        <TextBlock Text="微信 OCR 和 PaddleOCR 可离线运行。选择云识别时会向该服务发送图片。" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,9,0,0"/>
-                                                        <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,9"/>
-                                                        <TextBlock Text="· 复制截图的磁盘历史默认关闭" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16"/>
-                                                        <TextBlock Text="· 粘贴板写入由你手动触发" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,3,0,0"/>
-                                                    </StackPanel>
-                                                </Border>
-                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="10" Padding="13,12" Margin="0,0,10,0">
-                                                    <StackPanel>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <Border Width="3" Height="13" CornerRadius="2" Background="{DynamicResource AccentDeep}"
-                                                                    VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                                            <TextBlock Text="翻译" FontSize="12" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
-                                                        </StackPanel>
-                                                        <TextBlock Text="只把识别出的纯文字发给翻译服务，不带图片。" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,9,0,0"/>
-                                                        <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,9"/>
-                                                        <TextBlock Text="· 仅向选中服务及主动开启的备用服务发送文字" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16"/>
-                                                        <TextBlock Text="· 译文可贴回原图或左右对照" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,3,0,0"/>
-                                                    </StackPanel>
-                                                </Border>
-                                                <Border Background="{DynamicResource SurfaceInset}" CornerRadius="10" Padding="13,12">
-                                                    <StackPanel>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <Border Width="3" Height="13" CornerRadius="2" Background="{DynamicResource AccentDeep}"
-                                                                    VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                                            <TextBlock Text="录制与保存" FontSize="12" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
-                                                        </StackPanel>
-                                                        <TextBlock Text="MP4 / GIF 直接写入保存目录，不上传任何服务器。" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,9,0,0"/>
-                                                        <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,9"/>
-                                                        <TextBlock Text="· 录制编码在本机完成" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16"/>
-                                                        <TextBlock Text="· 更换保存目录后，旧文件留在原位置" FontSize="11"
-                                                                   Foreground="{DynamicResource Ink4}" TextWrapping="Wrap" LineHeight="16" Margin="0,3,0,0"/>
-                                                    </StackPanel>
-                                                </Border>
-                                            </UniformGrid>
-                                            <Border Grid.Row="2" Background="{DynamicResource SurfaceInset}" CornerRadius="9" Padding="11,8" Margin="0,14,0,0">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="&#xEB22;" FontFamily="{StaticResource IconFont}" FontSize="12"
-                                                               Foreground="{DynamicResource Success}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                                    <TextBlock Text="云端识别向所选服务发送图片，文字翻译向所选服务发送原文。"
-                                                               FontSize="11" Foreground="{DynamicResource Ink4}" VerticalAlignment="Center"/>
+                                    <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Style="{StaticResource Ghost}" Height="32" Padding="13,0" Margin="6,0,0,0" x:Name="MemoryClearButton" Content="清理内存缓存" Click="ClearMemoryCache"/></StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="内存缓存" FontSize="14" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="StorageSummary" Margin="0,6,0,0" Foreground="{DynamicResource Ink2}" TextWrapping="Wrap"/>
                                                 </StackPanel>
-                                            </Border>
-                                        </Grid>
+                                            </DockPanel>
+                                            <TextBlock x:Name="MemoryNotice" Text="仅清理搜图和翻译的内存缓存，保留文件及本地索引。" Foreground="{DynamicResource Ink3}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Style="{StaticResource Ghost}" Height="32" Padding="13,0" Margin="6,0,0,0" Content="恢复分段录屏" Click="RecoverVideo"/><Button Style="{StaticResource Ghost}" Height="32" Padding="13,0" Margin="6,0,0,0" Content="诊断目录" Click="OpenDiagnostics"/></StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="恢复与诊断" FontSize="14" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="恢复异常中断的录屏，或查看本机诊断日志。" Margin="0,6,0,0" Foreground="{DynamicResource Ink2}" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <Rectangle Height="1" Fill="{DynamicResource LineHair}" Margin="0,16"/>
+                                            <TextBlock Text="微信 OCR  ·  PaddleOCR  ·  ScreenRecorderLib  ·  .NET 11  ·  WPF  ·  x64" Foreground="{DynamicResource Ink3}" TextWrapping="Wrap"/>
+                                        </StackPanel>
                                     </Border>
                                 </StackPanel>
 

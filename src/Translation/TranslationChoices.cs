@@ -40,7 +40,7 @@ internal static class TranslationChoices
         if (string.IsNullOrEmpty(id))
             return settings;
         var choice = Available(settings).FirstOrDefault(item => item.Id == id)
-            ?? throw new InvalidOperationException("此功能指定的服务已被移除，请到「设置 → 识别与翻译」重新选择。");
+            ?? throw new InvalidOperationException("此功能指定的服务已被移除，请到「设置 → 翻译服务」重新选择。");
         return choice.Apply(settings);
     }
 

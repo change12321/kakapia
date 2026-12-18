@@ -83,6 +83,9 @@ internal partial class Dashboard
 
     internal bool LibraryMatches(FileInfo file, string[] terms)
     {
+        string date=file.LastWriteTime.ToString("yyyy-MM-dd");
+        if (terms.Any(t=>DateTime.TryParseExact(t,"yyyy-MM-dd",null,System.Globalization.DateTimeStyles.None,out _) && t!=date)) return false;
+        terms=terms.Where(t=>t!=date).ToArray();
         if (terms.All(term => file.Name.Contains(term, StringComparison.OrdinalIgnoreCase)))
             return true;
         if (file.Extension.ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif"))

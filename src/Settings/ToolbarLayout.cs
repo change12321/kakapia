@@ -55,6 +55,11 @@ internal static class ToolbarLayout
         new("copyImage", "复制为图片", 0xe8c8, true, 3),
         new("regionOptions", "选区设置", 0xe713, true, 3),
         new("clearMarks", "清空标注", 0xe74d, true, 1),
+        new("measure", "测量", 0xe8ef, true, 1),
+        new("measureScale", "比例尺", 0xe9d2, true, 1),
+        new("pixelZoom", "放大镜", 0xe721, true, 1),
+        new("editOverlay", "编辑译文", 0xe70f, true, 1),
+        new("arrangeMarks", "排列标注", 0xe8e4, true, 1),
         new("more", "更多", 0xe65c, false, 2),
         new("copy", "复制", 0xe607, false, 3),
         new("save", "保存", 0xe61d, false, 3),
@@ -69,7 +74,8 @@ internal static class ToolbarLayout
         ["freeCapture", "record", "scroll", "lastRegion", "qr", "table", "mosaic", "saveAs", "copyImage", "regionOptions", "clearMarks"];
     private static readonly string[] AvailableSlots =
         ["multiCapture", "circleCapture", "polygonCapture", "polylineCapture", "editMaterial", "markProject",
-         "cutStrip", "redact", "spotlight", "delay", "trimVideo", "colorPicker", "redo", "eraser", "number", "pinOptions"];
+         "cutStrip", "redact", "spotlight", "delay", "trimVideo", "colorPicker", "redo", "eraser", "number", "pinOptions",
+         "measure", "measureScale", "pixelZoom", "editOverlay", "arrangeMarks"];
     private static State state = Read();
 
     private static State ApplyNewDefaults(State settings)
@@ -218,6 +224,13 @@ internal static class ToolbarLayout
         Save();
     }
 
+    internal static byte[] ExportLayout() => JsonSerializer.SerializeToUtf8Bytes(state);
+    internal static void ImportLayout(byte[] bytes)
+    {
+        if (!ValidBackup(bytes)) throw new InvalidDataException("工具栏配置无效");
+        state = ApplyNewDefaults(JsonSerializer.Deserialize<State>(bytes)!);
+        Save();
+    }
     internal static bool ValidBackup(byte[] bytes) =>
         JsonSerializer.Deserialize<State>(bytes) is { Order: not null, Hidden: not null, Overflow: not null, Groups: not null };
 

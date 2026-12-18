@@ -8,7 +8,7 @@
 
 enum Command {
     Capture = 1, Translate, TranslateSelection, TranslateReplace,
-    OpenDashboard, OpenFolder, ExitTray
+    OpenDashboard, OpenFolder, ExitTray, Library
 };
 enum {
     TrayEvent = WM_APP + 40,
@@ -167,7 +167,7 @@ static void check_worker(void)
 
 static void run_command(enum Command command)
 {
-    if (closing || command < Capture || command > ExitTray)
+    if (closing || command < Capture || command > Library)
         return;
     if (command == ExitTray) {
         if (worker) {
@@ -189,19 +189,45 @@ static void run_command(enum Command command)
     start_worker(arguments);
 }
 
+static void shortcut_label(wchar_t *out, const wchar_t *title, UINT mods, UINT key)
+{
+    wchar_t label[48] = {0};
+    if (!key) { wcscpy(out, title); return; }
+    if (!GetKeyNameTextW((LONG)(MapVirtualKeyW(key, MAPVK_VK_TO_VSC) << 16), label, 48))
+        swprintf(label, 48, L"VK%u", key);
+    swprintf(out, 128, L"%ls\t%ls%ls%ls%ls", title, (mods & MOD_CONTROL) ? L"Ctrl+" : L"",
+        (mods & MOD_ALT) ? L"Alt+" : L"", (mods & MOD_SHIFT) ? L"Shift+" : L"", label);
+}
+
 static void tray_menu(HWND window)
 {
     HMENU menu = CreatePopupMenu();
     if (!menu)
         return;
-    AppendMenuW(menu, MF_STRING, OpenDashboard, L"打开 kakapia");
-    AppendMenuW(menu, MF_STRING, Capture, L"开始截图");
-    AppendMenuW(menu, MF_STRING, Translate, L"打开翻译");
-    AppendMenuW(menu, MF_STRING, OpenFolder, L"打开保存目录");
+    UINT mods=3, key='A', tm=1, tk='Q', mode=2;
+    FILE *cfg=open_bindings();
+    if(cfg){
+        if(fscanf(cfg,"%u %u %u %u %*u %*u %*u %*u %*u %u",&mods,&key,&tm,&tk,&mode)<4)
+            mode=2;
+        fclose(cfg);
+    }
+    wchar_t cap[128], trans[128];
+    shortcut_label(cap,L"▣   开始截图",mods,key);
+    shortcut_label(trans,L"文   打开翻译",tm,tk);
+    AppendMenuW(menu, MF_STRING, OpenDashboard, mode==0?L"kakapia  ·  节能":mode==1?L"kakapia  ·  均衡":L"kakapia  ·  极速");
+    SetMenuDefaultItem(menu, OpenDashboard, FALSE);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, ExitTray, L"退出");
+    AppendMenuW(menu, MF_STRING, Capture, cap);
+    AppendMenuW(menu, MF_STRING, OpenFolder, L"↗   打开保存目录");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, Translate, trans);
+    AppendMenuW(menu, MF_STRING, Library, L"▤   素材库");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, ExitTray, L"×   退出");
     POINT point;
     GetCursorPos(&point);
+    // Anchor the hidden owner on the taskbar monitor so USER32 uses its menu DPI.
+    SetWindowPos(window, NULL, point.x, point.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
     SetForegroundWindow(window);
     UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
         point.x, point.y, 0, window, NULL);
@@ -260,6 +286,7 @@ static BOOL prepare_paths(void)
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, wchar_t *parameters, int show)
 {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     (void)previous;
     (void)show;
     if (!prepare_paths())
@@ -340,7 +367,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, wchar_t *parameters,
     icon.uID = 1;
     icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     icon.uCallbackMessage = TrayEvent;
-    ExtractIconExW(worker_path, 0, NULL, &icon.hIcon, 1);
+    icon.hIcon = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON,
+        GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()), GetSystemMetricsForDpi(SM_CYSMICON, GetDpiForSystem()), LR_DEFAULTCOLOR);
     HICON owned_icon = icon.hIcon;
     if (!icon.hIcon)
         icon.hIcon = LoadIconW(NULL, IDI_APPLICATION);

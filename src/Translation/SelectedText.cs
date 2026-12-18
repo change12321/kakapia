@@ -68,6 +68,8 @@ internal static class SelectedText
                 await Task.Delay(60);
                 continue;
             }
+            if (Elevated(candidate.Process) == true && Elevated((uint)Environment.ProcessId) == false)
+                throw new InvalidOperationException("管理员窗口未提供选中文字，请手动复制并打开翻译。");
             return (await CopyAfterReleaseAsync(candidate, strictFocus: false), candidate);
         }
     }
@@ -129,10 +131,15 @@ internal static class SelectedText
         {
             stop.ThrowIfCancellationRequested();
             if (node.Current.IsPassword) throw new ProtectedInputException();
-            if (readText && selected == null && node.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var pattern))
+            if (readText && selected == null)
             {
                 try
                 {
+                    if (!node.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var pattern))
+                    {
+                        if (new IntPtr(node.Current.NativeWindowHandle) == target.Window) break;
+                        continue;
+                    }
                     var ranges = ((System.Windows.Automation.TextPattern)pattern).GetSelection();
                     if (ranges.Length is > 0 and <= 32)
                     {

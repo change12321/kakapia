@@ -473,9 +473,9 @@ public partial class App : Application
         var open = Windows.OfType<TranslationWindow>()
             .Where(other => other != window && other.IsVisible && other.WindowState != WindowState.Minimized)
             .Select(other => other.PointToScreen(new Point())).ToArray();
-        var bounds = TranslationBounds(area, scale, window.Width, window.Height, open);
-        window.MinWidth = Math.Min(window.MinWidth, bounds.Width / scale);
-        window.MinHeight = Math.Min(window.MinHeight, bounds.Height / scale);
+        var bounds = TranslationBounds(area, scale, Math.Max(570,window.Width), Math.Max(554,window.Height), open);
+        window.MinWidth = Math.Min(480, bounds.Width / scale);
+        window.MinHeight = Math.Min(380, bounds.Height / scale);
         window.Width = bounds.Width / scale;
         window.Height = bounds.Height / scale;
         if (selection != null) window.TranslateSelection(selection, target);
@@ -558,7 +558,8 @@ public partial class App : Application
     /// <summary>启动时定主题：配置里的值优先，命令行 --theme 可临时覆盖（自检和截图用，不落盘）。</summary>
     private void ApplyTheme(string[] args)
     {
-        string theme = Settings.Theme;
+        string theme = Settings.FollowSystem ? SystemThemeName() : Settings.Theme;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
         int index = Array.IndexOf(args, "--theme");
         if (index >= 0 && index + 1 < args.Length)
             theme = args[index + 1];
@@ -566,11 +567,21 @@ public partial class App : Application
     }
 
     /// <summary>主窗口切换主题：立刻生效，并记住这次选择。</summary>
-    internal void SetTheme(ThemeKind mode)
+    private static string SystemThemeName() =>
+        Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0 ? "dark" : "light";
+
+    private void SystemAppearanceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
     {
+        if (Settings.FollowSystem && !Dispatcher.HasShutdownStarted)
+            Dispatcher.BeginInvoke(new Action(() => { if (Settings.FollowSystem) SetTheme(Theme.Mode, true); }));
+    }
+
+    internal void SetTheme(ThemeKind mode, bool follow = false)
+    {
+        if (follow) mode = SystemThemeName() == "light" ? ThemeKind.Light : ThemeKind.Dark;
         string value = mode == ThemeKind.Light ? "light" : "dark";
-        if (Settings.Theme != value)
-            UpdateSettings(Settings with { Theme = value }, notifyDashboard: false);
+        if (Settings.Theme != value || Settings.FollowSystem != follow)
+            UpdateSettings(Settings with { Theme = value, FollowSystem = follow }, notifyDashboard: false);
         if (Theme.Mode != mode)
             Theme.Apply(mode);
         dashboard?.SyncTheme(mode);
@@ -626,6 +637,7 @@ public partial class App : Application
         UpdateTrayText();
         if (notifyDashboard)
             dashboard?.RefreshStatus();
+        if (original != proposed) dashboard?.NotifySaved();
     }
 
     private bool Register(DesktopSettings value) =>
@@ -680,6 +692,7 @@ public partial class App : Application
         trayIcon?.Dispose();
         instance?.ReleaseMutex();
         instance?.Dispose();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
         base.OnExit(e);
     }
 

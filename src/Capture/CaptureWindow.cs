@@ -94,7 +94,11 @@ internal sealed partial class CaptureWindow : Window
         this.frame = frame;
         this.applyPin = applyPin;
         if (applyPin == null && mode != CaptureMode.FullTranslation)
-            windowTargets = targets ?? WindowTargets.Read(frame.Bounds);
+        {
+            var preferences = ((App)Application.Current).Settings;
+            zoomPointer = preferences.CaptureLens;
+            if (preferences.WindowRecognition) windowTargets = targets ?? WindowTargets.Read(frame.Bounds);
+        }
         initialMode = mode;
         Closed += (_, _) =>
         {
@@ -210,6 +214,12 @@ internal sealed partial class CaptureWindow : Window
     {
         if (initialMode == CaptureMode.FullTranslation) return;
         origin = pointer = e.GetPosition(surface);
+        if (measuring)
+        {
+            MeasureClick(pointer);
+            e.Handled=true;
+            return;
+        }
         pointerMoved = true;
         if (pickingColor)
         {
@@ -346,6 +356,7 @@ internal sealed partial class CaptureWindow : Window
     private void OnMove(object sender, MouseEventArgs e)
     {
         pointer = Clamp(e.GetPosition(surface));
+        if (zoomPointer || measuring || translatedOverlay!=null) surface.InvalidateVisual();
         pointerMoved = true;
         if (!dragging)
         {
@@ -423,6 +434,7 @@ internal sealed partial class CaptureWindow : Window
         if (selecting && oldSelection.IsEmpty)
         {
             pointer = Clamp(e.GetPosition(surface));
+        if (zoomPointer || measuring || translatedOverlay!=null) surface.InvalidateVisual();
             selection = ResolveInitialSelection(pointer);
             hoveredWindow = selection.IsEmpty ? WindowAt(pointer) : Rect.Empty;
         }
@@ -921,6 +933,21 @@ internal sealed partial class CaptureWindow : Window
         if (selectedMark == null || markStartPoints == null)
             return;
         var delta = point - markGrab;
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            var r = MarkBounds(selectedMark with { Points = [..markStartPoints] });
+            var targets = marks.Where(m => !ReferenceEquals(m,selectedMark)).Select(MarkBounds).Append(selection).ToArray();
+            static double Snap(double n, double width, double move, IEnumerable<double> guides)
+            {
+                double best=6;
+                foreach(var g in guides)
+                    foreach(var offset in new[]{0,width/2,width})
+                        if(Math.Abs(g-n-offset-move)<Math.Abs(best))best=g-n-offset-move;
+                return move+(Math.Abs(best)<6?best:0);
+            }
+            delta.X=Snap(r.Left,r.Width,delta.X,targets.SelectMany(t=>new[]{t.Left,t.Right,t.Left+t.Width/2}));
+            delta.Y=Snap(r.Top,r.Height,delta.Y,targets.SelectMany(t=>new[]{t.Top,t.Bottom,t.Top+t.Height/2}));
+        }
         var points = selectedMark.Points;
         for (int index = 0; index < points.Count && index < markStartPoints.Count; index++)
             points[index] = markStartPoints[index] + delta;
@@ -1042,8 +1069,12 @@ internal sealed partial class CaptureWindow : Window
             else if (e.Key == Key.Enter) { CommitInlineText(); e.Handled = true; }
             return;
         }
+        if (e.Key==Key.Z && Keyboard.Modifiers==ModifierKeys.None && applyPin==null)
+        { zoomPointer=!zoomPointer;surface.InvalidateVisual(); e.Handled=true;return; }
+        if(e.Key==Key.M && Keyboard.Modifiers==ModifierKeys.None) { ToggleMeasure();e.Handled=true;return; }
         if (e.Key == Key.Escape)
         {
+            if(measuring){ToggleMeasure();e.Handled=true;return;}
             if (pickingColor)
             {
                 pickingColor = false;
@@ -1069,6 +1100,13 @@ internal sealed partial class CaptureWindow : Window
             return;
         bool control = Keyboard.Modifiers == ModifierKeys.Control;
         bool shiftControl = Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
+        if (control && e.Key==Key.D && selectedMark!=null)
+        {
+            Remember();
+            selectedMark=selectedMark with { Points=selectedMark.Points.Select(p=>p+new Vector(10,10)).ToList() };
+            marks.Add(selectedMark);
+            Refresh();e.Handled=true;return;
+        }
         if (e.Key is Key.Delete or Key.Back)
         {
             if (selectedMark != null) { DeleteSelected(); e.Handled = true; }
@@ -1132,7 +1170,7 @@ internal sealed partial class CaptureWindow : Window
             frame = DesktopFrame.Take();
             desktopImage.Source = frame.Image;
             if (initialMode != CaptureMode.FullTranslation)
-                windowTargets = WindowTargets.Read(frame.Bounds);
+                windowTargets = ((App)Application.Current).Settings.WindowRecognition ? WindowTargets.Read(frame.Bounds) : null;
             hoveredWindow = Rect.Empty;
         }
         catch (Exception ex)
@@ -1151,7 +1189,7 @@ internal sealed partial class CaptureWindow : Window
 
     private void Refresh()
     {
-        if (overlayArea != selection) { translatedOverlay = cachedTranslation = null; translatedOverlayStatus = null; }
+        if (overlayArea != selection) { editable=null; translatedOverlay = cachedTranslation = null; translatedOverlayStatus = null; }
         if (recordingTools != null)
         {
             recordingTools.Refresh();

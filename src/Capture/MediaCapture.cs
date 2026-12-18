@@ -239,9 +239,18 @@ internal sealed partial class CaptureWindow
         quality.ToolTip = "点击切换目标码率：4 / 8 / 16 / 32 Mbps。实际码率随画面变化。";
         parameters.Children.Add(rate);
         parameters.Children.Add(quality);
+        var preset=CardAction("画质预设");
+        int presetIndex=0;
+        preset.Click+=(_,_)=>{
+            var profile=new[]{("小文件",15,4),("均衡",30,8),("高清",30,16),("流畅",60,32)}[presetIndex++%4];
+            preset.Content=profile.Item1;fps=profile.Item2;mbps=profile.Item3;
+            rate.Content=$"目标 {fps} FPS";quality.Content=$"{mbps} Mbps";
+            card.Status.Text=$"{area.Width} × {area.Height} 像素 · 目标 {fps} FPS · {mbps} Mbps";
+        };
+        parameters.Children.Add(preset);
         rate.Click += (_, _) => { fps = fps switch { 15 => 24, 24 => 30, 30 => 60, _ => 15 }; rate.Content = $"目标 {fps} FPS"; card.Status.Text = $"{area.Width} × {area.Height} 像素 · 目标 {fps} FPS · {mbps} Mbps"; };
         quality.Click += (_, _) => { mbps = mbps switch { 4 => 8, 8 => 16, 16 => 32, _ => 4 }; quality.Content = $"{mbps} Mbps"; card.Status.Text = $"{area.Width} × {area.Height} 像素 · 目标 {fps} FPS · {mbps} Mbps"; };
-        var sound = CardToggle("录制系统声音", false);
+        var sound = CardToggle("录制系统声音", settings.RecordSound);
         var microphone = CardToggle("录制麦克风", false);
         var resilient = CardToggle("防中断 MP4（实验）", false);
         resilient.ToolTip = "分段写入，意外中断后可在设置 → 关于恢复。部分播放器可能无法精确跳转或裁剪。";
@@ -272,9 +281,9 @@ internal sealed partial class CaptureWindow
             toggle.Checked += (_, _) => RefreshTiming();
             toggle.Unchecked += (_, _) => RefreshTiming();
         }
-        var countdown = CardToggle("录制前倒计时 3 秒", false);
-        var clicks = CardToggle("鼠标点击高亮", false);
-        var keys = CardToggle("快捷键回显", false);
+        var countdown = CardToggle("录制前倒计时 3 秒", settings.RecordCountdown);
+        var clicks = CardToggle("鼠标点击高亮", settings.RecordClicks);
+        var keys = CardToggle("快捷键回显", settings.RecordKeys);
         keys.ToolTip = "显示 Ctrl / Alt 组合键、功能键和常用控制键";
         var choice = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
         choice.Children.Add(mp4);
@@ -289,6 +298,12 @@ internal sealed partial class CaptureWindow
         card.Body.Children.Add(countdown);
         card.Body.Children.Add(clicks);
         card.Body.Children.Add(keys);
+        var lens=CardToggle("跟随鼠标放大 2×（录入画面）", settings.RecordLens);
+        card.Body.Children.Add(lens);
+        card.Actions.Children.Add(CardAction("重选区域",()=>{
+            card.Window.Close();
+            app.BeginCapture(CaptureMode.Recording);
+        }));
         card.Actions.Children.Add(CardAction("取消", () => card.Window.Close()));
         card.Actions.Children.Add(CardAction("开始录制", () =>
         {
@@ -298,6 +313,7 @@ internal sealed partial class CaptureWindow
                 try { app.UpdateSettings(app.Settings with { RecordingFps = fps, RecordingMbps = mbps, AudioOffsetMs = offset, HardwareVideo = hardware.IsChecked == true }, false); }
                 catch (Exception ex) { card.Status.Text = ex.Message; return; }
             }
+            recordingLens=lens.IsChecked==true;
             showRecordingClicks = clicks.IsChecked == true;
             showRecordingKeys = keys.IsChecked == true;
             start(format == "MP4" && resilient.IsChecked == true ? "FMP4" : format, sound.IsChecked == true, microphone.IsChecked == true, countdown.IsChecked == true ? 3 : 0);

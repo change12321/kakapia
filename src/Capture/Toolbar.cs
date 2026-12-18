@@ -354,6 +354,12 @@ internal sealed partial class CaptureWindow
 
         // 顺序、隐藏项来自设置页「工具栏」，这里只负责按数据搭按钮。
         var slots = AnnotationSlots(recording: false);
+        slots["measure"] = () => IconButton(Mdl2, 0xe8ef, "测量", "测量距离和角度  M", ToggleMeasure);
+        slots["measureScale"] = () => IconButton(Mdl2, 0xe9d2, "比例尺", "设置比例尺", SetMeasureScale);
+        if (applyPin == null)
+            slots["pixelZoom"] = () => IconButton(Mdl2, 0xe721, "放大镜", "像素放大镜  Z", () => { zoomPointer = !zoomPointer; Refresh(); });
+        slots["editOverlay"] = () => IconButton(Mdl2, 0xe70f, "编辑译文", "编辑覆盖译文", EditOverlay);
+        slots["arrangeMarks"] = () => Menu(IconButton(Mdl2, 0xe8e4, "排列标注", "排列全部标注", null), ArrangementActions());
         slots["markProject"] = () => IconButton(Mdl2, 0xe8a5, "可编辑项目", "保存原图和标注供下次编辑", SaveMarkProject);
         slots["cutStrip"] = () => IconButton(Mdl2, 0xe8c6, "剪掉中段", "横向整条剪掉拖选高度", () => SelectTool(Tool.CutStrip));
         slots["redact"] = () => IconButton(Mdl2, 0xe72e, "隐私打码", "本地识别并预览敏感字段", SuggestRedactions);
@@ -1102,11 +1108,28 @@ internal sealed partial class CaptureWindow
         foreach (var slot in ToolbarLayout.Order.Where(slot => ToolbarLayout.IsInMore(slot.Id) && slots.ContainsKey(slot.Id)))
         {
             if (slot.Id == "regionOptions") { menu.Items.Add(RegionOptions(button)); continue; }
+            if (slot.Id == "arrangeMarks")
+            {
+                var arrange = new MenuItem { Header = "排列全部标注", Style = Theme("CaptureMenuItem") };
+                foreach (var (label, action) in ArrangementActions())
+                    arrange.Items.Add(Item(label, () => Run(action)));
+                menu.Items.Add(arrange);
+                continue;
+            }
             var element = slots[slot.Id]();
             var toolButton = element as Button ?? (element as Panel)?.Children.OfType<Button>().FirstOrDefault();
             if (toolButton == null)
                 continue;
-            var entry = Item(recording && slot.Id == "delete" ? "清空" : slot.Name, () => toolButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+            var labelText = slot.Id switch
+            {
+                "measure" => "测量距离和角度  M",
+                "measureScale" => "设置比例尺",
+                "pixelZoom" => "像素放大镜  Z",
+                "editOverlay" => "编辑覆盖译文",
+                "delete" when recording => "清空",
+                _ => slot.Name
+            };
+            var entry = Item(labelText, () => toolButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
             menu.Opened += (_, _) => entry.IsEnabled = toolButton.IsEnabled;
             menu.Items.Add(entry);
         }
@@ -1115,6 +1138,10 @@ internal sealed partial class CaptureWindow
         button.Click += (_, _) => menu.IsOpen = true;
         return button;
     }
+
+    private (string Label, Action Action)[] ArrangementActions() =>
+        new[] { "左对齐", "顶对齐", "水平等距", "垂直等距" }
+            .Select(op => (op, (Action)(() => ArrangeMarks(op)))).ToArray();
 
     private MenuItem RegionOptions(Button button)
     {

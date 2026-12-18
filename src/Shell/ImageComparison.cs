@@ -17,6 +17,18 @@ internal partial class Dashboard
         card.ContextMenu = menu;
         string path = file.FullName;
         string extension = file.Extension.ToLowerInvariant();
+        void ChooseFile()
+        {
+            if (IsPicked(card)) return;
+            ClearPicked();
+            Mark(card,true);
+            CountPicked();
+        }
+        if (extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif")
+            AddItem("快速预览    Space", () => PreviewLibrary(file));
+        AddItem("复制文件", () => { ChooseFile(); CopyPicked(card,new RoutedEventArgs()); });
+        AddItem("移到回收站…", () => { ChooseFile(); DeletePicked(card,new RoutedEventArgs()); });
+        menu.Items.Add(new Separator());
         if (extension == ".mp4")
         {
             AddItem("裁剪首尾…", () => CaptureWindow.OpenVideoTrim(this, path));
@@ -37,6 +49,20 @@ internal partial class Dashboard
         thumbnail.Child = content;
         if (original != null) content.Children.Add(original);
         content.Children.Add(pin);
+        var quick = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment=VerticalAlignment.Bottom,
+            HorizontalAlignment=HorizontalAlignment.Left, Margin=new Thickness(3,0,0,5), Visibility=Visibility.Collapsed };
+        foreach (var (label,action) in new (string,Action)[] {
+            ("复制",()=>{ ChooseFile(); CopyPicked(card,new RoutedEventArgs()); }),
+            ("编辑",()=>CaptureWindow.EditImageFile(this,path)),
+            ("删除",()=>{ ChooseFile(); DeletePicked(card,new RoutedEventArgs()); }) })
+        {
+            var b=new Button {Content=label, Padding=new Thickness(3,1,3,1), FontSize=10, Height=24, Style=(Style)FindResource("Ghost")};
+            b.Click+=(_,args)=>{args.Handled=true;Safely(action);};
+            quick.Children.Add(b);
+        }
+        content.Children.Add(quick);
+        card.MouseEnter+=(_,_)=>quick.Visibility=thumbnail.Width>=150?Visibility.Visible:Visibility.Collapsed;
+        card.MouseLeave+=(_,_)=>quick.Visibility=Visibility.Collapsed;
         pin.Click += (_, args) =>
         {
             args.Handled = true;
@@ -106,6 +132,19 @@ internal sealed class ImageComparison : Window
         Add("滑动对比", () => SetView(1));
         Add("像素差异", () => SetView(2));
         toolbar.Children.Add(slider);
+        Add("适配", () => ZoomAt(new Point(.5,.5),1));
+        preview.ClipToBounds = true;
+        preview.Background=Brushes.Transparent;
+        preview.ToolTip="滚轮同步缩放，双击恢复适配";
+        preview.MouseWheel += (_, e) =>
+        {
+            var cell = preview.ColumnDefinitions.Count == 2 ? preview.ActualWidth / 2 : preview.ActualWidth;
+            if (cell<1 || preview.ActualHeight<1) return;
+            var p=e.GetPosition(preview);
+            ZoomAt(new Point((p.X%cell)/cell,p.Y/preview.ActualHeight),Math.Clamp(zoom * (e.Delta>0 ? 1.2 : 1/1.2),1,8));
+            e.Handled=true;
+        };
+        preview.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2)ZoomAt(new Point(.5,.5),1);};
         info.Margin = new Thickness(5, 4, 0, 8);
         DockPanel.SetDock(labels, Dock.Top);
         DockPanel.SetDock(toolbar, Dock.Top);
@@ -122,8 +161,21 @@ internal sealed class ImageComparison : Window
         }
     }
 
+    private double zoom=1;
+    private void ZoomAt(Point origin, double factor)
+    {
+        zoom=factor;
+        foreach(FrameworkElement child in preview.Children)
+        {
+            var target = child is Border border ? border.Child : child;
+            target.RenderTransformOrigin=origin;
+            target.RenderTransform=new ScaleTransform(factor,factor);
+        }
+    }
+
     internal void SetView(int mode)
     {
+        zoom=1;
         preview.Children.Clear();
         preview.ColumnDefinitions.Clear();
         slider.Visibility = mode == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -131,8 +183,8 @@ internal sealed class ImageComparison : Window
         {
             preview.ColumnDefinitions.Add(new ColumnDefinition());
             preview.ColumnDefinitions.Add(new ColumnDefinition());
-            preview.Children.Add(Fit(Surface(first)));
-            var right = Fit(Surface(second));
+            preview.Children.Add(new Border { ClipToBounds=true, Child=Fit(Surface(first)) });
+            var right = new Border { ClipToBounds=true, Child=Fit(Surface(second)) };
             Grid.SetColumn(right, 1);
             preview.Children.Add(right);
             info.Text = "两张图片按相同像素比例缩放并排显示。";

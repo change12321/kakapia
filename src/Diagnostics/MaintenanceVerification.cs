@@ -30,6 +30,11 @@ internal sealed partial class CaptureWindow
             var digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zip)));
             var json = """[{"draft":false,"tag_name":"v1.2.3","assets":[{"name":"kakapia-1.2.3-win-x64.zip","digest":"sha256:HASH"}]}]""".Replace("HASH",digest);
             var version = new Version(1,2,3);
+            var manifest = Path.Combine(folder.FullName, "SHA256.txt");
+            File.WriteAllText(manifest, digest + "  sample.zip");
+            if (Dashboard.OfflineHash(manifest, "sample.zip") != digest) throw new InvalidOperationException("离线校验错误");
+            try { Dashboard.OfflineHash(manifest, "other.zip"); throw new InvalidOperationException("文件名校验失败"); }
+            catch (InvalidDataException) { }
             try { Dashboard.ImportPortable(zip, version, "bad", folder.FullName); throw new InvalidOperationException("未拦截错误哈希"); }
             catch (InvalidDataException) { }
             Dashboard.ImportPortable(zip, version, Dashboard.ReleaseHash(json,version), folder.FullName);

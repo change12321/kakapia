@@ -827,6 +827,7 @@ internal sealed class TranslationWindow : Window
 
     private static readonly Dictionary<string, (string Text, long Until)> memo = new();
     private static int revision;
+    internal static int MemoCount => memo.Count;
     internal static void ClearMemo() { memo.Clear(); revision++; }
 
     internal static void ExpireMemo()

@@ -59,6 +59,7 @@ internal partial class Dashboard : Window
         InitializeComponent();
         SyncTheme(Theme.Mode);
         BuildTranslationActions();
+        InitLayout();
         FirstSteps.IsExpanded = !app.Settings.GuideCompleted;
         // 版本号从程序集读，别再手写在 XAML 里忘了改。
         string version = typeof(Dashboard).Assembly.GetName().Version is { } number
@@ -73,7 +74,7 @@ internal partial class Dashboard : Window
             else if (page == Page.Settings && PageRegular.Visibility == Visibility.Visible)
                 RefreshRegularStatus();
         };
-        Loaded += (_, _) => FitToScreen();
+        Loaded += (_, _) => { FitToScreen(); ReloadRecent(); };
         ContentRendered += (_, _) => { _ = FindPendingVideo(); if (app.Settings.CheckForUpdates && updateInfo.Length == 0) _ = CheckVersionAsync(true); };
         Closed += (_, _) => ReleaseLibrary();
     }
@@ -108,7 +109,7 @@ internal partial class Dashboard : Window
             content.Children.Add(new TextBlock { Text = hint, FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 3, 0, 0) });
             var button = new Button
             {
-                Content = content, Height = 87, Margin = new Thickness(0, 0, 12, 10),
+                Content = content, Height = 104, Margin = new Thickness(0, 0, 12, 10),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Style = (Style)FindResource("Tile"),
                 ToolTip = hint
             };
@@ -121,6 +122,7 @@ internal partial class Dashboard : Window
     private void InitializeSettings()
     {
         CustomLanguages.Text = TranslationLanguages.CustomText;
+        SettingsElement<TextBox>("Glossary").Text = app.Settings.ChineseGlossary;
         TargetLanguagePicker.ItemsSource = TranslationLanguages.Names;
         BindToolbarDrop(ToolbarOrderHost, ToolbarLayout.Area.Main);
         BindToolbarDrop(ToolbarMoreHost, ToolbarLayout.Area.More);
@@ -205,7 +207,9 @@ internal partial class Dashboard : Window
             .Select(x => x.Label + " " + app.Settings.TranslationHotkey(x.Action).Label).ToList();
         if (app.Settings.VirtualKey != 0 && !app.HotkeyReady) conflicts.Add("截图 " + app.Settings.Shortcut);
         KeyConflicts.Visibility = conflicts.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        KeyConflicts.Text = "热键不可用，可能已被占用。请在设置中修改：" + string.Join("、", conflicts);
+        KeyConflicts.Text = $"{conflicts.Count} 个快捷键不可用  ·  点击调整  →";
+        KeyConflicts.Foreground = Warn;
+        KeyConflicts.ToolTip = string.Join("\n", conflicts);
         foreach (var (action, _, _, _) in TranslationActions)
         {
             var binding = app.Settings.TranslationHotkey(action);
@@ -263,9 +267,14 @@ internal partial class Dashboard : Window
         if (page == Page.Settings && hotkeyEditors.Count == 0)
             InitializeSettings();
         RefreshTranslationHotkeys();
-        HeroShortcut.Text = app.HotkeyReady ? $"按 {settings.Shortcut} 或点击下方按钮" :
-            settings.VirtualKey == 0 ? "从这里或托盘菜单启动" : $"全局快捷键   {settings.Shortcut}";
+        CaptureReady.Text = settings.VirtualKey == 0 ? "未设置热键" : app.HotkeyReady ? "全局可用" : "热键不可用";
+        CaptureReady.Foreground = app.HotkeyReady ? Accent : Warn;
+        CurrentShortcut.Text = app.HotkeyReady ? settings.Shortcut : "";
+        OcrDescription.Text = RemoteServices.OcrName(settings.Ocr);
+        HeroShortcut.Text = app.HotkeyReady ? "框选区域，或按空格截取整屏" :
+            settings.VirtualKey == 0 ? "从这里或托盘菜单启动" : $"{settings.Shortcut} 暂不可用，请点击下方按钮";
         if (page != Page.Settings) return;
+        SyncMedia(settings);
         ShortcutStatus.Text = settings.VirtualKey == 0 ? "截图全局快捷键已清空，只能从主窗口或托盘菜单启动。" :
             app.HotkeyReady ? "在其他应用中也可以直接调用截图。" : "快捷键注册失败，可能已被其他应用占用。";
         KeyEditor.Content = awaitingKey ? "按下组合键 · Esc 取消" : settings.Shortcut + "  ·  更改";
@@ -275,7 +284,8 @@ internal partial class Dashboard : Window
         SettingsElement<RadioButton>($"Performance{Math.Clamp(settings.PerformanceMode, 0, 2)}").IsChecked = true;
         if (page == Page.Settings && PageRegular.Visibility == Visibility.Visible)
             RefreshRegularStatus();
-        NavRegular.Tag = settings.VirtualKey == 0 ? "未设置" : settings.Shortcut;
+        SettingsElement<RadioButton>("NavKeys").ToolTip = settings.VirtualKey == 0 ? "未设置" : settings.Shortcut;
+        SettingsElement<CheckBox>("AutoOpenQr").IsChecked = settings.AutoOpenQrLinks;
         StyleChip(LayoutOverlay, settings.Layout == TranslateLayout.Overlay);
         StyleChip(LayoutPanels, settings.Layout == TranslateLayout.Panels);
         TargetLanguagePicker.SelectedItem = TranslationLanguages.Normalize(settings.TargetLanguage);
@@ -287,11 +297,15 @@ internal partial class Dashboard : Window
         QualitySlider.IsEnabled = settings.ImageFormat != "png";
         QualityLabel.Opacity = settings.ImageFormat == "png" ? .5 : 1;
         KeepClipboardToggle.IsChecked = settings.KeepClipboard;
+        if (page == Page.Settings && SettingsElement<Grid>("PageStorage").Visibility == Visibility.Visible)
+            ClipCountBadge.Text = ClipboardHistory.Count() + " 张";
         SettingsElement<CheckBox>("SearchIndexToggle").IsChecked = settings.KeepSearchIndex;
         ClipKeepSlider.IsEnabled = settings.KeepClipboard;
         ClipKeepBox.IsEnabled = settings.KeepClipboard;
         SyncClipKeep(settings.ClipboardKeep, save: false);
-        if (page == Page.Settings && PageServices.IsVisible) RenderProviders();
+        if (page == Page.Settings && (PageServices.IsVisible || PageTranslationServices.IsVisible)) RenderProviders();
+        if (page == Page.Settings && SettingsElement<Grid>("PagePreferences").Visibility == Visibility.Visible)
+            RenderLanguageOptions();
         if (page == Page.Settings && PageTranslationServices.Visibility == Visibility.Visible) RenderTranslationChoices();
         UpdateServiceState(settings);
         if (page == Page.Settings && PageApi.IsVisible) RenderProfiles(settings);
@@ -336,7 +350,6 @@ internal partial class Dashboard : Window
         RepairLogin.Visibility = login.NeedsRepair ? Visibility.Visible : Visibility.Collapsed;
         RepairLogin.ToolTip = "改为当前目录，并保留原启动方式：" + AppContext.BaseDirectory;
         SystemLogin.Visibility = login.Blocked != false && login.Readable ? Visibility.Visible : Visibility.Collapsed;
-        ClipCountBadge.Text = ClipboardHistory.Count() + " 张";
     }
 
     /// <summary>把「这一项现在能不能用、还缺什么」直接写在选项右边，不用去猜。</summary>
@@ -350,32 +363,20 @@ internal partial class Dashboard : Window
         LayoutNote.Text = settings.Layout == TranslateLayout.Overlay
             ? "按原文字底色重绘，译文贴回原位"
             : "左图右文逐行对照，可点行定位";
-        LangHint.Text = settings.Translator == TranslateBackend.MyMemory
-            ? "MyMemory 按字符推断原文语言" : "原文语言由所选翻译服务识别";
+        LangHint.Text = TranslationLanguages.NormalizeSource(settings.SourceLanguage) + " → " +
+            TranslationLanguages.Normalize(settings.TargetLanguage);
 
-        bool ready = ocrGap.Length == 0 && transGap.Length == 0;
-        NavServices.Tag = ready ? "就绪" : "待补";
+        NavServices.Tag = ocrGap.Length == 0 ? "就绪" : "待补";
+        NavTranslationServices.Tag = transGap.Length == 0 ? "就绪" : "待补";
+        var ocrStatus = SettingsElement<TextBlock>("OcrStatus");
+        ocrStatus.Text = ocrGap.Length == 0 ? "使用示例图片测试当前识别引擎" : $"缺 {ocrGap}";
+        ocrStatus.Foreground = ocrGap.Length == 0 ? Muted : Warn;
         NavApi.Tag = settings.ApiBase.Trim().Length == 0
             ? "未填"
             : RemoteServices.IsLocalEndpoint(settings.ApiBase) ? "本机" : "公网";
-        ServiceBadgeText.Text = ready ? "配置就绪" : "待补配置";
-        ServiceBadge.Background = ready ? Solid(0x16, 0x26, 0x1C) : Solid(0x2A, 0x22, 0x14);
-        ServiceBadge.BorderBrush = ready ? Solid(0x1F, 0x3A, 0x2A) : Solid(0x45, 0x36, 0x1F);
-        ServiceBadgeText.Foreground = ready ? Ready : Warn;
-
-        ServiceStatus.Text = selfTestText ?? (ready
-            ? $"识别：{RemoteServices.OcrName(settings.Ocr)}　翻译：{RemoteServices.TranslatorName(settings.Translator)}"
-            : string.Join("　·　", Gaps(settings, ocrGap, transGap)));
-        ServiceStatus.Foreground = selfTestText != null ? (selfTestOk ? Ready : Warn) : ready ? Muted : Warn;
+        ServiceStatus.Text = selfTestText ?? (transGap.Length == 0 ? "默认引擎配置完整" : $"缺 {transGap}");
+        ServiceStatus.Foreground = selfTestText != null ? (selfTestOk ? Ready : Warn) : transGap.Length == 0 ? Muted : Warn;
         ServiceStatus.ToolTip = ServiceStatus.Text;
-    }
-
-    private static IEnumerable<string> Gaps(DesktopSettings settings, string ocrGap, string transGap)
-    {
-        if (ocrGap.Length > 0)
-            yield return $"识别（{RemoteServices.OcrName(settings.Ocr)}）缺 {ocrGap}";
-        if (transGap.Length > 0)
-            yield return $"翻译（{RemoteServices.TranslatorName(settings.Translator)}）缺 {transGap}";
     }
 
     /// <summary>验证用：在不写入配置的前提下预览某组设置下这一块的样子。</summary>
@@ -525,7 +526,6 @@ internal partial class Dashboard : Window
         ShowPage(Page.Settings, false);
     }
 
-    private void OpenTranslationEngineSettings(object sender, RoutedEventArgs e) => SwitchSettingsTab("Services");
 
     private void RenderTranslationChoices()
     {
@@ -615,18 +615,28 @@ internal partial class Dashboard : Window
         backupRow.Children.Add(fallback);
         TranslationServicesHost.Children.Add(backupRow);
         TranslationServicesHost.Children.Add(new TextBlock { Text = "开启后，翻译失败会将原文发送给备用服务重试一次。取消请求不会重试。", TextWrapping = TextWrapping.Wrap, Foreground = Muted, Margin = new Thickness(0,5,0,0) });
+    }
+
+    private void RenderLanguageOptions()
+    {
+        var host = SettingsElement<StackPanel>("LanguageOptions");
+        if (host.IsKeyboardFocusWithin || SettingsElement<StackPanel>("SpecializedOptions").IsKeyboardFocusWithin) return;
+        host.Children.Clear();
+        var settings = app.Settings;
         var source = ServicePicker();
         source.ItemsSource = TranslationLanguages.Sources;
         source.SelectedItem = TranslationLanguages.NormalizeSource(settings.SourceLanguage);
         source.SelectionChanged += (_, _) =>
         {
             if (source.SelectedItem is string language)
-                Safely(() => app.UpdateSettings(app.Settings with { SourceLanguage = language }, notifyDashboard: false));
+                Safely(() => app.UpdateSettings(app.Settings with { SourceLanguage = language }));
         };
         var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 0) };
         sourceRow.Children.Add(new TextBlock { Text = "默认原文语言", Foreground = Muted, Width = 80, VerticalAlignment = VerticalAlignment.Center });
         sourceRow.Children.Add(source);
-        TranslationServicesHost.Children.Add(sourceRow);
+        host.Children.Add(sourceRow);
+        host = SettingsElement<StackPanel>("SpecializedOptions");
+        host.Children.Clear();
 
 
         // 替换翻译的译文语种：留空就跟着默认译文语种，选了就以它为准。
@@ -650,7 +660,7 @@ internal partial class Dashboard : Window
             Text = "替换译文语种", Foreground = Muted, Width = 80, VerticalAlignment = VerticalAlignment.Center
         });
         languageRow.Children.Add(replaceLanguage);
-        TranslationServicesHost.Children.Add(languageRow);
+        host.Children.Add(languageRow);
 
         // 专业方向：可以自己填。走大模型时拼进提示词，机翻接口没有这个参数。
         var domain = new TextBox
@@ -675,6 +685,7 @@ internal partial class Dashboard : Window
         var domainTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         domainTimer.Tick += (_, _) => { domainTimer.Stop(); SaveDomain(); };
         domain.TextChanged += (_, _) => { domainTimer.Stop(); domainTimer.Start(); };
+        domain.LostKeyboardFocus += (_, _) => { domainTimer.Stop(); SaveDomain(); };
         domain.PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter)
@@ -728,7 +739,7 @@ internal partial class Dashboard : Window
             Text = "自己填也行，留空即通用", FontSize = 10.5, Foreground = Solid(0x6C, 0x73, 0x86),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0)
         });
-        TranslationServicesHost.Children.Add(domainRow);
+        host.Children.Add(domainRow);
     }
 
     private ComboBox ServicePicker() => new()
@@ -753,31 +764,30 @@ internal partial class Dashboard : Window
         }
         if (next == settings)
             return;
-        selfTestText = null;
+        if (!ocr) selfTestText = null;
         Safely(() => app.UpdateSettings(next));
         RefreshStatus();
         // 卡片可能把配置区顶到屏幕外，点完直接滚到要填的那一格。
-        Dispatcher.BeginInvoke(new Action(() => ProviderConfig.BringIntoView()),
+        Dispatcher.BeginInvoke(new Action(() => (ocr ? SettingsElement<Border>("OcrConfig") : ProviderConfig).BringIntoView()),
             System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
-    /// <summary>选中的识别 / 翻译各占一节，缺什么密钥就在这一节里填。</summary>
     private void BuildProviderFields(DesktopSettings settings)
     {
+        var ocrFields = SettingsElement<StackPanel>("OcrFields");
+        ocrFields.Children.Clear();
         ProviderFields.Children.Clear();
-        var ocr = RemoteServices.Provider(settings.Ocr);
-        var trans = RemoteServices.Provider(settings.Translator);
-        ProviderConfigTitle.Text = $"{ocr.Name} · {trans.Name}";
-        ProviderConfigHint.Text = "凭证使用 Windows 当前用户加密。普通图片翻译使用上方选中的默认引擎；点「测免费翻译」会把结果直接标在卡片上（绿点可用、黄点这次没通）。";
-        AddProviderSection(settings, ocr, "识别");
-        AddProviderSection(settings, trans, "翻译");
+        ProviderConfigTitle.Text = RemoteServices.TranslatorName(settings.Translator);
+        ProviderConfigHint.Text = "密钥由当前 Windows 账户加密保存。测试免费服务后，卡片会显示连接结果。";
+        AddProviderSection(settings, RemoteServices.Provider(settings.Ocr), "识别", ocrFields);
+        AddProviderSection(settings, RemoteServices.Provider(settings.Translator), "翻译", ProviderFields);
     }
 
-    private void AddProviderSection(DesktopSettings settings, ProviderInfo provider, string role)
+    private void AddProviderSection(DesktopSettings settings, ProviderInfo provider, string role, StackPanel host)
     {
-        bool first = ProviderFields.Children.Count == 0;
+        bool first = host.Children.Count == 0;
         if (!first)
-            ProviderFields.Children.Add(new Border
+            host.Children.Add(new Border
             {
                 Height = 1, Background = Solid(0x1D, 0x20, 0x29), Margin = new Thickness(0, 12, 0, 1)
             });
@@ -825,7 +835,7 @@ internal partial class Dashboard : Window
                 FontSize = 10, Foreground = Solid(0x5F, 0x8A, 0x6E),
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0)
             });
-        ProviderFields.Children.Add(head);
+        host.Children.Add(head);
 
         foreach (var field in provider.Fields)
         {
@@ -890,7 +900,7 @@ internal partial class Dashboard : Window
             }
             Grid.SetColumn(shell, 1);
             row.Children.Add(shell);
-            ProviderFields.Children.Add(row);
+            host.Children.Add(row);
         }
     }
 
@@ -925,15 +935,16 @@ internal partial class Dashboard : Window
     /// <summary>首页「保存位置 · 修改」直接落到常规子页，不要停在上次看的那一页。</summary>
     private void GoSaveFolder(object sender, RoutedEventArgs e)
     {
-        SwitchSettingsTab("Regular");
+        SwitchSettingsTab("Storage");
         ShowPage(Page.Settings, true);
     }
 
     private void ShowPage(Page target, bool animate)
     {
-        if (target == Page.Settings && settingsRoot == null) SwitchSettingsTab("Regular");
+        if (target == Page.Settings && settingsRoot == null) SwitchSettingsTab(lastSectionId);
         if (page == Page.Library && target != Page.Library) ReleaseLibrary();
         page = target;
+        ReloadRecent();
         HomePage.Visibility = target == Page.Home ? Visibility.Visible : Visibility.Collapsed;
         LibraryPage.Visibility = target == Page.Library ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = target == Page.Settings ? Visibility.Visible : Visibility.Collapsed;
@@ -999,11 +1010,23 @@ internal partial class Dashboard : Window
     internal TextBlock ClipKeepValue => SettingsElement<TextBlock>();
     internal Slider ClipKeepSlider => SettingsElement<Slider>();
     internal Grid PageServices => SettingsElement<Grid>();
-    internal Border ServiceBadge => SettingsElement<Border>();
-    internal TextBlock ServiceBadgeText => SettingsElement<TextBlock>();
     internal TextBlock OcrCurrent => SettingsElement<TextBlock>();
     internal WrapPanel OcrProviderGrid => SettingsElement<WrapPanel>();
     internal TextBlock TransCurrent => SettingsElement<TextBlock>();
+    private void SaveGlossary(object sender, RoutedEventArgs e)
+    {
+        var terms = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var status = SettingsElement<TextBlock>("TermStatus");
+        foreach (var row in SettingsElement<TextBox>("Glossary").Text.Split('\n',StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var pair = row.Split('=',2,StringSplitOptions.TrimEntries);
+            if (pair.Length != 2 || pair.Any(s => s.Length is 0 or > 120) || !terms.TryAdd(pair[0],pair[1]))
+            { status.Text = "请检查格式、长度或重复原文"; return; }
+        }
+        if (Safely(() => app.UpdateSettings(app.Settings with { ChineseGlossary = string.Join("\n",terms.Select(t => t.Key+"="+t.Value)) })))
+            status.Text = $"已保存 {terms.Count} 条";
+    }
+
     private TextBox CustomLanguages => SettingsElement<TextBox>();
 
     private void SaveLanguages(object sender, RoutedEventArgs e)
@@ -1015,6 +1038,7 @@ internal partial class Dashboard : Window
             TargetLanguagePicker.ItemsSource = TranslationLanguages.Names;
             TargetLanguagePicker.SelectedItem = app.Settings.TargetLanguage;
             CustomLanguages.Text = TranslationLanguages.CustomText;
+            RenderLanguageOptions();
             LangHint.Text = "已保存 · 语言列表已更新";
         }
         finally { refreshing = false; }
@@ -1058,12 +1082,25 @@ internal partial class Dashboard : Window
     internal WrapPanel ToolbarAddHost => SettingsElement<WrapPanel>();
     internal TextBlock ToolbarOrderHint => SettingsElement<TextBlock>();
 
+    private void ChangeQrOpen(object sender, RoutedEventArgs e)
+    {
+        var toggle = (CheckBox)sender;
+        if (!Safely(() => app.UpdateSettings(app.Settings with { AutoOpenQrLinks = toggle.IsChecked == true })))
+            toggle.IsChecked = app.Settings.AutoOpenQrLinks;
+    }
+
     private void SettingsTabChecked(object sender, RoutedEventArgs e)
     {
         if (switchingTabs || sender is not RadioButton radio || settingsRoot is null)
             return;
         SwitchSettingsTab(radio.Name switch
         {
+            "NavQr" => "Qr",
+            "NavKeys" => "Keys",
+            "NavStorage" => "Storage",
+            "NavCapture" => "Capture",
+            "NavRecording" => "Recording",
+            "NavPreferences" => "Preferences",
             "NavServices" => "Services",
             "NavTranslationServices" => "TranslationServices",
             "NavApi" => "Api",
@@ -1089,6 +1126,29 @@ internal partial class Dashboard : Window
                 AboutVersion.Text = "kakapia " + VersionBadge.Text;
                 SyncTheme(Theme.Mode);
             }
+            lastSectionId = tab;
+            SettingsElement<TextBlock>("SectionHeading").Text = tab switch
+            {
+                "Capture" => "截图",
+                "Recording" => "录屏",
+                "Regular" => "常规",
+                "Keys" => "快捷键",
+                "Storage" => "保存与素材",
+                "Toolbar" => "截图工具栏",
+                "Qr" => "二维码",
+                "Preferences" => "翻译偏好",
+                "Services" => "文字识别",
+                "TranslationServices" => "翻译服务",
+                "Api" => "自定义 API",
+                "About" => "关于",
+                _ => "常规"
+            };
+            foreach (var id in new[] { "Qr", "Keys", "Storage", "Preferences", "Recording", "Capture" })
+            {
+                SettingsElement<RadioButton>("Nav" + id).IsChecked = tab == id;
+                SettingsElement<FrameworkElement>("Page" + id).Visibility = tab == id ? Visibility.Visible : Visibility.Collapsed;
+            }
+            SettingsElement<RadioButton>("Nav"+tab).BringIntoView();
             NavRegular.IsChecked = tab == "Regular";
             NavServices.IsChecked = tab == "Services";
             NavTranslationServices.IsChecked = tab == "TranslationServices";
@@ -1125,7 +1185,7 @@ internal partial class Dashboard : Window
     {
         if (syncingTheme)
             return;
-        Safely(() => app.SetTheme(ThemeLight.IsChecked == true ? ThemeKind.Light : ThemeKind.Dark));
+        Safely(() => app.SetTheme(ThemeLight.IsChecked == true ? ThemeKind.Light : ThemeKind.Dark, SettingsElement<RadioButton>("ThemeSystem").IsChecked == true));
         SyncTheme(Theme.Mode);
     }
 
@@ -1137,8 +1197,9 @@ internal partial class Dashboard : Window
         {
             if (settingsRoot != null)
             {
-                ThemeDark.IsChecked = !light;
-                ThemeLight.IsChecked = light;
+                SettingsElement<RadioButton>("ThemeSystem").IsChecked = app.Settings.FollowSystem;
+                ThemeDark.IsChecked = !light && !app.Settings.FollowSystem;
+                ThemeLight.IsChecked = light && !app.Settings.FollowSystem;
             }
         }
         finally
@@ -1322,7 +1383,9 @@ internal partial class Dashboard : Window
         bool inText = Keyboard.FocusedElement is TextBox;
         if (!inText && (e.Key == Key.Oem2 || e.Key == Key.Divide || (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)))
         {
-            CommandBox.Focus();
+            if (page == Page.Settings) SettingsElement<TextBox>("SettingsFind").Focus();
+            else if (page == Page.Library) LibrarySearch.Focus();
+            else CommandBox.Focus();
             e.Handled = true;
         }
     }
@@ -1339,11 +1402,12 @@ internal partial class Dashboard : Window
 
         IEnumerable<Command> matches = Commands().Where(item =>
             item.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            item.Group.Contains(query, StringComparison.OrdinalIgnoreCase));
+            item.Group.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            item.Key.Contains(query, StringComparison.OrdinalIgnoreCase));
 
         PaletteList.Children.Clear();
         int index = 0;
-        foreach (var command in matches)
+        foreach (var command in matches.Take(9))
         {
             PaletteList.Children.Add(PaletteRow(command, index++));
         }
@@ -1381,7 +1445,7 @@ internal partial class Dashboard : Window
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock
                 {
-                    Text = command.Key, FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                    Text = command.Group=="设置" ? "设置" : command.Key, FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                     FontSize = 10.5, Foreground = Solid(0xB7, 0xBD, 0xCE)
                 }
             };
@@ -1432,11 +1496,13 @@ internal partial class Dashboard : Window
         yield return new Command(0xE69C, "区域截图", "截图", "开始截图", () => app.BeginCapture());
         yield return new Command(0xE61A, "长截图", "截图", "滚动拼接", () => app.BeginCapture(CaptureMode.Scroll));
         yield return new Command(0xE7A6, "录屏", "截图", "MP4 / GIF", () => app.BeginCapture(CaptureMode.Recording));
-        yield return new Command(0xE9CE, "文字识别", "截图", "本地 OCR", () => app.BeginCapture(CaptureMode.TextRecognition));
+        yield return new Command(0xE9CE, "文字识别", "截图", RemoteServices.OcrName(app.Settings.Ocr), () => app.BeginCapture(CaptureMode.TextRecognition));
         foreach (var (action, label, hint, glyph) in TranslationActions)
             yield return new Command(glyph, label, "翻译", hint, () => app.RunTranslation(action, fromDashboard: true));
         yield return new Command(0xE691, "打开保存目录", "文件", "", () => app.OpenFolder());
         yield return new Command(0xE63B, "素材库", "页面", "", () => ShowPage(Page.Library, true));
+        foreach (var item in OptionIndex)
+            yield return new Command(0xE695, item.Value.Split(' ')[0], "设置", item.Value, () => OpenSection(item.Key));
         yield return new Command(0xE695, "设置", "页面", "", () => ShowPage(Page.Settings, true));
         yield return new Command(0xE694, "恢复默认快捷键", "设置", "", () =>
             app.UpdateSettings(app.Settings with { Modifiers = 3, VirtualKey = 0x41 }));
@@ -1469,7 +1535,10 @@ internal partial class Dashboard : Window
         libraryRenderVersion++;
         libraryViewKey = null;
         libraryFiles = [];
+        ClearPicked();
+        currentFiles = [];
         LibraryGrid.Children.Clear();
+        PickCount.Text = "拖动框选";
     }
 
     private void PreviousLibraryPage(object sender, RoutedEventArgs e)
@@ -1491,6 +1560,10 @@ internal partial class Dashboard : Window
         var category = filter;
         var order = librarySort;
         string query = libraryQuery;
+        var stars = favoritesMode ? new HashSet<string>(favorites, StringComparer.OrdinalIgnoreCase) : null;
+        string scope = $"{temp}|{app.Settings.SaveDirectory}|{category}|{query}|{favoritesMode}";
+        if (selectionScope != scope) { ClearPicked(); selectionScope = scope; }
+        StyleChip(FavoritesOnly, favoritesMode);
         if (query.Length != 0) LibraryCount.Text = "正在搜索文件名和本地图片文字…";
         else if (libraryViewKey == null) LibraryCount.Text = "正在加载素材…";
         bool descending = libraryDescending;
@@ -1511,6 +1584,7 @@ internal partial class Dashboard : Window
                 FileFilter.Video => file.Extension.Equals(".mp4", StringComparison.OrdinalIgnoreCase),
                 _ => true
             }));
+            if (stars != null) filtered = filtered.Where(f => stars.Contains(f.FullName));
             if (query.Length != 0)
             {
                 var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -1531,6 +1605,12 @@ internal partial class Dashboard : Window
         });
         if (version != libraryLoadVersion || page != Page.Library) return;
 
+        currentFiles = files;
+        if (selectedPaths.Count != 0)
+        {
+            selectedPaths.IntersectWith(files.Select(f=>f.FullName));
+            CountPicked();
+        }
         string sortName = librarySort switch
         {
             LibrarySort.Name => "按名称",
@@ -1567,26 +1647,28 @@ internal partial class Dashboard : Window
         LibraryPageLabel.Text = $"{libraryPage + 1} / {pages}";
         var visible = files.Skip(libraryPage * LibraryPageSize).Take(LibraryPageSize).ToArray();
         var snapshot = visible.Select(file => (file.FullName, FileSize(file), file.LastWriteTimeUtc)).ToArray();
-        string viewKey = $"{temp}|{category}|{order}|{descending}|{libraryPage}|{query}";
+        string viewKey = $"{favoritesMode}|{temp}|{category}|{order}|{descending}|{libraryPage}|{query}";
         if (viewKey == libraryViewKey && libraryFiles.SequenceEqual(snapshot)) return;
         libraryViewKey = viewKey;
         libraryFiles = snapshot;
         int renderVersion = ++libraryRenderVersion;
         LibraryGrid.Children.Clear();
+        CountPicked();
         LibraryScroll.ScrollToTop();
 
         if (files.Length == 0)
         {
-            LibraryEmptyTitle.Text = query.Length != 0 ? "没有匹配的素材" : temp ? "还没有临时复制的图片" : "这里还没有素材";
-            LibraryEmptyHint.Text = query.Length != 0 ? "试试其他关键词，或清除搜索查看全部素材" : temp
+            LibraryEmptyTitle.Text = favoritesMode ? "当前范围没有收藏" : query.Length != 0 ? "没有匹配的素材" : temp ? "还没有临时复制的图片" : "这里还没有素材";
+            LibraryEmptyHint.Text = favoritesMode ? "右键素材选择收藏，或再次点击收藏显示全部" : query.Length != 0 ? "试试其他关键词，或清除搜索查看全部素材" : temp
                 ? keepsHistory ? "截图后按 Enter 或点击「复制」，会在这里保留一份"
-                    : "可在「设置 → 常规 → 临时复制」开启磁盘历史"
+                    : "可在「设置 → 保存与素材 → 临时复制」开启磁盘历史"
                 : "保存目录中的截图、动图和录像会出现在这里";
             LibraryEmpty.Visibility = Visibility.Visible;
             return;
         }
         LibraryEmpty.Visibility = Visibility.Collapsed;
-        foreach (var batch in visible.Chunk(8))
+        string? lastSection=null;
+        foreach (var batch in visible.Chunk(6))
         {
             var thumbnails = await Task.Run(() =>
             {
@@ -1600,7 +1682,22 @@ internal partial class Dashboard : Window
             });
             if (renderVersion != libraryRenderVersion || page != Page.Library) return;
             for (int i = 0; i < batch.Length; i++)
-                LibraryGrid.Children.Add(Card(batch[i], thumbnails[i], temp));
+            {
+                var f=batch[i];
+                if(order==LibrarySort.Time)
+                {
+                    int days=(DateTime.Today-f.LastWriteTime.Date).Days;
+                    string label=days switch { 0=>"今天",1=>"昨天",>=2 and <7=>"近七天",_=>f.LastWriteTime.ToString("yyyy 年 M 月") };
+                    if(label!=lastSection)
+                    {
+                        lastSection=label;
+                        var heading=new TextBlock { Text=label, FontWeight=FontWeights.SemiBold, Foreground=Muted, Padding=new Thickness(1,5,0,9) };
+                        heading.SetBinding(WidthProperty,new System.Windows.Data.Binding("ActualWidth"){Source=LibraryGrid});
+                        LibraryGrid.Children.Add(heading);
+                    }
+                }
+                LibraryGrid.Children.Add(Card(f, thumbnails[i], temp));
+            }
             await Dispatcher.Yield(DispatcherPriority.Background);
             if (renderVersion != libraryRenderVersion) return;
         }
@@ -1640,11 +1737,40 @@ internal partial class Dashboard : Window
         button.Click += (_, args) =>
         {
             if (!ReferenceEquals(args.OriginalSource, button)) return;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || selectedPaths.Count != 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                SelectCard(button, !IsPicked(button));
+                CountPicked();
+                return;
+            }
             if (file.Extension.Equals(".kakapia", StringComparison.OrdinalIgnoreCase))
                 Safely(() => CaptureWindow.EditImageFile(this, file.FullName));
             else Open(file);
         };
+        var check = new CheckBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(5), ToolTip = "选择 " + file.Name, Cursor = Cursors.Hand,
+            LayoutTransform = new ScaleTransform(1.3,1.3), IsChecked = false
+        };
+        System.Windows.Automation.AutomationProperties.SetName(check, "选择 " + file.Name);
+        check.Click += (_, args) =>
+        {
+            args.Handled = true;
+            SelectCard(button, check.IsChecked == true);
+            CountPicked();
+        };
+        grid.Children.Add(check);
+        button.Tag = file;
         AttachLibraryActions(button, preview, file);
+        Mark(button, selectedPaths.Contains(file.FullName));
+        FitCard(button);
+        AddFavorite(button,file);
+        if (thumbnail != null && VideoLabels.TryGetValue(thumbnail,out var duration))
+            grid.Children.Add(new TextBlock { Text=duration,
+                VerticalAlignment=VerticalAlignment.Bottom, HorizontalAlignment=HorizontalAlignment.Right, Background=Brushes.Black, Foreground=Brushes.White, IsHitTestVisible=false });
+        string dimensions = thumbnail != null && Dimensions.TryGetValue(thumbnail,out var pixels) ? pixels : "";
+        button.ToolTip = $"{file.Name}\n{file.LastWriteTime:yyyy-MM-dd HH:mm} · {dimensions}{Size(FileSize(file))}\n{file.DirectoryName}\n空格预览 · 按住 Alt 拖出文件";
         return button;
     }
 
@@ -1671,9 +1797,11 @@ internal partial class Dashboard : Window
         return frame;
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ImageBrush,string> Dimensions = new();
     private static ImageBrush? Preview(FileInfo file)
     {
         string extension = file.Extension.ToLowerInvariant();
+        if (extension == ".mp4") return VideoCover(file).GetAwaiter().GetResult();
         if (extension is not (".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif"))
             return null;
         try
@@ -1693,6 +1821,7 @@ internal partial class Dashboard : Window
             bitmap.Freeze();
             var brush = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top };
             brush.Freeze();
+            Dimensions.Add(brush,$"{frame.PixelWidth} × {frame.PixelHeight} · ");
             return brush;
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or FileFormatException or UnauthorizedAccessException
@@ -1708,7 +1837,7 @@ internal partial class Dashboard : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
-    private static string Size(long bytes) => bytes >= 1048576
+    private static string Size(long bytes) => bytes <= 0 ? "0 KB" : bytes >= 1048576
         ? $"{bytes / 1048576.0:0.0} MB"
         : $"{Math.Max(1, bytes / 1024)} KB";
 
@@ -1901,43 +2030,36 @@ internal partial class Dashboard : Window
         RefreshStatus();
     }
 
-    /// <summary>两项各真跑一次：识别发一张小样图，翻译发一个 hello，失败就说清卡在哪一层。</summary>
     private async void RunSelfTest(object sender, RoutedEventArgs e)
     {
-        SaveApiFields();
+        if (sender is not Button button) return;
+        bool ocr = button.Tag as string == "OCR";
+        var status = ocr ? SettingsElement<TextBlock>("OcrStatus") : ServiceStatus;
         var settings = app.Settings;
-        var notes = new List<string>();
+        button.IsEnabled = false;
+        status.Foreground = Muted;
+        status.Text = ocr ? "正在识别示例图片…" : "正在测试默认翻译引擎…";
+        var timer = Stopwatch.StartNew();
+        string result;
         bool ok = true;
-        ServiceStatus.Foreground = Muted;
-        ServiceStatus.Text = "正在自检：识别与翻译各试一次…";
-        ServiceStatus.ToolTip = ServiceStatus.Text;
         try
         {
-            notes.Add("识别 · " + await RemoteServices.CheckOcrAsync(settings, RemoteServices.ProbeImage()));
+            result = ocr
+                ? await RemoteServices.CheckOcrAsync(settings, RemoteServices.ProbeImage())
+                : await RemoteServices.CheckTranslateAsync(settings);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or TaskCanceledException
-            or System.Net.Http.HttpRequestException or JsonException)
+        catch (Exception ex)
         {
             ok = false;
-            notes.Add("识别失败 · " + ex.Message);
+            result = "测试失败 · " + ex.Message;
         }
-
-        try
-        {
-            notes.Add("翻译 · " + await RemoteServices.CheckTranslateAsync(settings));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or TaskCanceledException
-            or System.Net.Http.HttpRequestException or JsonException)
-        {
-            ok = false;
-            notes.Add("翻译失败 · " + ex.Message);
-        }
-
-        selfTestText = string.Join("　|　", notes);
-        selfTestOk = ok;
-        ServiceStatus.Foreground = ok ? Ready : Warn;
-        ServiceStatus.Text = selfTestText.Length <= 130 ? selfTestText : selfTestText[..130] + "…";
-        ServiceStatus.ToolTip = selfTestText;
+        finally { button.IsEnabled = true; }
+        if (ocr ? settings.Ocr != app.Settings.Ocr : settings.Translator != app.Settings.Translator) return;
+        result = $"{timer.ElapsedMilliseconds} ms · {result}";
+        if (!ocr) { selfTestText = result; selfTestOk = ok; }
+        status.Foreground = ok ? Ready : Warn;
+        status.Text = result.Length <= 130 ? result : result[..130] + "…";
+        status.ToolTip = result;
     }
 
     /// <summary>只测免密钥那几家，结果直接点在卡片上：绿点能用、黄点这次没通。</summary>
@@ -2445,7 +2567,7 @@ internal partial class Dashboard : Window
         try
         {
             // 这一页测的是「这套自定义接口能不能用」，所以固定走自定义接口，
-            // 不受「识别与翻译」里当前选中哪家免费服务的影响。
+            // 不受「翻译服务」里当前选中哪家免费服务的影响。
             string sample = await RemoteServices.TranslateAsync(
                 settings with { Translator = TranslateBackend.OpenAI }, "hello");
             ApiStatus.Foreground = Ready;

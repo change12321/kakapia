@@ -41,6 +41,15 @@ internal sealed record DesktopSettings
     public int VirtualKey { get; init; } = 0x41;
     public Dictionary<TranslationAction, HotkeyBinding> TranslationHotkeys { get; init; } = [];
     public List<string>? TextTranslationServices { get; init; }
+    public bool FollowSystem { get; init; }
+    public bool WindowRecognition { get; init; } = true;
+    public bool CaptureLens { get; init; }
+    public bool RecordSound { get; init; }
+    public bool RecordClicks { get; init; }
+    public bool RecordKeys { get; init; }
+    public bool RecordCountdown { get; init; }
+    public bool RecordLens { get; init; }
+    public bool AutoOpenQrLinks { get; init; }
     public bool KeepSearchIndex { get; init; }
     public int RecordingFps { get; init; } = 30;
     public int RecordingMbps { get; init; } = 8;
@@ -98,6 +107,7 @@ internal sealed record DesktopSettings
     /// <summary>翻译窗口默认用段落对照视图。</summary>
     public bool ParagraphCompare { get; init; }
     public string TargetLanguage { get; init; } = "中文";
+    public string ChineseGlossary { get; init; } = "";
 
     /// <summary>多套 OpenAI 兼容配置，切换时整组恢复，互不覆盖。</summary>
     public List<ApiProfile> ApiProfiles { get; init; } = [];

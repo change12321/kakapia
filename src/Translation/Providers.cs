@@ -135,12 +135,13 @@ internal static class Cloud
     {
         try
         {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
             // 必须走总入口，MyMemory / DeepL 这类是在 RemoteServices 里分发的，直接调 Cloud 会漏掉。
             string text = (await RemoteServices.TranslateAsync(settings with { Translator = backend }, "hello")
                 .ConfigureAwait(false)).Trim();
             return text.Length == 0
                 ? (false, "连上了但没返回译文")
-                : (true, "hello → " + (text.Length > 12 ? text[..12] + "…" : text));
+                : (true, $"{elapsed.ElapsedMilliseconds} ms · hello → " + (text.Length > 12 ? text[..12] + "…" : text));
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
             or TaskCanceledException or JsonException or IOException)
@@ -237,7 +238,7 @@ internal static class Cloud
         string id = settings.BaiduAppId.Trim();
         string key = settings.BaiduKey.Trim();
         if (id.Length == 0 || key.Length == 0)
-            throw new InvalidOperationException("「设置 → 识别与翻译 → 百度」还缺 API Key / Secret Key。");
+            throw new InvalidOperationException("「设置 → 文字识别 → 百度」还缺 API Key / Secret Key。");
         string cacheKey = "baidu:" + id;
         lock (Gate)
         {
@@ -297,7 +298,7 @@ internal static class Cloud
     {
         string key = settings.OcrSpaceKey.Trim();
         if (key.Length == 0)
-            throw new InvalidOperationException("「设置 → 识别与翻译 → OCR.Space」还缺 API Key（免费档在 ocr.space 申请）。");
+            throw new InvalidOperationException("「设置 → 文字识别 → OCR.Space」还缺 API Key（免费档在 ocr.space 申请）。");
         string body = await PostFormAsync(settings, "https://api.ocr.space/parse/image",
             new Dictionary<string, string>
             {
@@ -402,7 +403,7 @@ internal static class Cloud
     {
         string key = settings.GoogleVisionKey.Trim();
         if (key.Length == 0)
-            throw new InvalidOperationException("「设置 → 识别与翻译 → Google Vision」还缺 API Key。");
+            throw new InvalidOperationException("「设置 → 文字识别 → Google Vision」还缺 API Key。");
         string url = settings.GoogleVisionUrl.Trim().TrimEnd('/') + "/v1/images:annotate?key="
             + Uri.EscapeDataString(key);
         string payload = JsonSerializer.Serialize(new
@@ -485,7 +486,7 @@ internal static class Cloud
         string id = settings.BaiduAppId.Trim();
         string key = settings.BaiduKey.Trim();
         if (id.Length == 0 || key.Length == 0)
-            throw new InvalidOperationException("百度翻译还缺 AppID / 密钥，到「设置 → 识别与翻译 → 百度」填上。");
+            throw new InvalidOperationException("百度翻译还缺 AppID / 密钥，到「设置 → 翻译服务 → 百度」填上。");
         var lines = new List<string>();
         foreach (string line in SplitLines(text))
         {
@@ -508,7 +509,7 @@ internal static class Cloud
     private static async Task<string> YoudaoTranslate(DesktopSettings settings, string text)
     {
         if (settings.YoudaoAppKey.Trim().Length == 0 || settings.YoudaoSecret.Trim().Length == 0)
-            throw new InvalidOperationException("有道翻译还缺 AppKey / AppSecret，到「设置 → 识别与翻译 → 有道」填上。");
+            throw new InvalidOperationException("有道翻译还缺 AppKey / AppSecret，到「设置 → 翻译服务 → 有道」填上。");
         var lines = new List<string>();
         foreach (string line in SplitLines(text))
         {
@@ -576,7 +577,7 @@ internal static class Cloud
         string key = settings.MicrosoftKey.Trim();
         if (key.Length == 0)
             throw new InvalidOperationException(
-                "微软翻译需要在「识别与翻译 → 微软翻译」里填 Azure 翻译资源的密钥；创建资源时选免费层 F0 即可（每月 200 万字符）。");
+                "微软翻译需要在「翻译服务 → 微软翻译」里填 Azure 翻译资源的密钥；创建资源时选免费层 F0 即可（每月 200 万字符）。");
 
         string target = Target(settings) switch
         {
@@ -771,7 +772,7 @@ internal static class Cloud
         string secretId = settings.TencentSecretId.Trim();
         string secretKey = settings.TencentSecretKey.Trim();
         if (secretId.Length == 0 || secretKey.Length == 0)
-            throw new InvalidOperationException(what + "还缺 SecretId / SecretKey，到「设置 → 识别与翻译 → 腾讯云」填上。");
+            throw new InvalidOperationException(what + "还缺 SecretId / SecretKey，到「设置 → 文字识别或翻译服务 → 腾讯云」填上。");
 
         const string contentType = "application/json; charset=utf-8";
         string timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);

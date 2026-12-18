@@ -30,6 +30,29 @@ internal sealed partial class CaptureWindow
             home.Show();
             home.UpdateLayout();
             home.VerifyLibraryCardActions(a, b);
+            home.ShowLibrary();
+            home.StageLibraryPreview(a,b);
+            home.UpdateLayout();
+            RenderDashboard(home,Path.ChangeExtension(report,".library-ready.png"));
+            for(int mode=0;mode<=3;mode++)
+            {
+                var folder=Path.ChangeExtension(report,$".export-{mode}");
+                Dashboard.ExportImages([new FileInfo(a),new FileInfo(b)],folder,mode,mode%3,85,.5);
+                var files=Directory.GetFiles(folder);
+                if (mode==3 && files.Any(file=>file.EndsWith(".png.png",StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("导出文件重复扩展名");
+                var actual=ReadImageFile(files[0]);
+                if(files.Length!=(mode==3?2:1)||actual.PixelWidth!=image.PixelWidth*(mode is 1 or 2?1:.5)||
+                    actual.PixelHeight!=image.PixelHeight*(mode==0?1:.5))
+                    throw new InvalidOperationException("拼接或缩放尺寸错误");
+            }
+            log.AppendLine("素材库：横向/纵向/网格拼接、逐张缩放与 PNG/JPEG/BMP 解码通过");
+            var stitch=Path.ChangeExtension(report,".pixel-check");
+            Dashboard.ExportImages([new FileInfo(b),new FileInfo(b)],stitch,1,0,85,1);
+            var joined=ReadImageFile(Directory.GetFiles(stitch).Single());
+            if (ReadColorHex(joined,3,3)!="#FA0000" || ReadColorHex(joined,image.PixelWidth+3,3)!="#FA0000")
+                throw new InvalidOperationException("拼接像素未保留");
+            log.AppendLine("跨页选中、缩略图缩放、拼接两端像素和导出扩展名通过");
             var diff = ImageComparison.MakeDifference(image, changed);
             if (ReadColorHex(diff, 3, 3) != "#FA4444" || ReadColorHex(diff, 4, 3) == "#FA4444")
                 throw new InvalidOperationException("像素对比没有精确标记变化。");
@@ -178,10 +201,46 @@ internal partial class Dashboard
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }
 
+    internal void StageLibraryPreview(string first, string second)
+    {
+        libraryLoadVersion++;
+        LibraryGrid.Children.Clear();
+        LibraryEmpty.Visibility=Visibility.Collapsed;
+        LibraryCount.Text="已保存 · 2 个素材";
+        currentFiles=[new FileInfo(first),new FileInfo(second)];
+        foreach(var f in currentFiles)
+        {
+            var thumb=Preview(f) ?? throw new InvalidOperationException("缩略图为空");
+            LibraryGrid.Children.Add(Card(f,thumb,false));
+        }
+        SelectPage(this,new RoutedEventArgs());
+        if(BatchActions.Visibility!=Visibility.Visible)throw new InvalidOperationException("批量工具栏未显示");
+    }
     internal void VerifyLibraryCardActions(string first, string second)
     {
         var a = Card(new FileInfo(first), null, false);
         var b = Card(new FileInfo(second), null, false);
+        LibraryGrid.Children.Add(a);
+        LibraryGrid.Children.Add(b);
+        var box = ((Grid)a.Content).Children.OfType<CheckBox>().Single();
+        box.IsChecked = true;
+        box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (Picked().Length != 1 || !IsPicked(a)) throw new InvalidOperationException("素材复选框选择失败");
+        SelectPage(this,new RoutedEventArgs());
+        if (PickFiles().Length != 2 || PickFiles()[1].FullName != new FileInfo(second).FullName)
+            throw new InvalidOperationException("素材多选错误");
+        currentFiles = [new FileInfo(first),new FileInfo(second)];
+        LibraryGrid.Children.Remove(a);
+        if (PickFiles().Length!=2) throw new InvalidOperationException("切页丢失选择");
+        LibraryGrid.Children.Add(a);
+        ThumbScale.Value=210;
+        if(a.Width!=228)throw new InvalidOperationException("缩略图缩放失败");
+        ThumbScale.Value=150;
+        ClearPicked();
+        currentFiles=[];
+        if (box.IsChecked == true || Picked().Length != 0) throw new InvalidOperationException("素材取消选择错误");
+        LibraryGrid.Children.Remove(a);
+        LibraryGrid.Children.Remove(b);
         if (a.ContextMenu.Style != FindResource("CaptureMenu"))
             throw new InvalidOperationException("素材库菜单未跟随主题。");
         var pixels = new Border();
